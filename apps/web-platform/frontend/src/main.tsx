@@ -10,13 +10,17 @@ import { injectSpeedInsights } from '@vercel/speed-insights'
 
 try {
   initSentry()
-} catch {}
+} catch {
+  // Optional telemetry init; ignore in restricted environments
+}
 
 // Vercel Analytics + Speed Insights (safe initialization)
 try {
   injectAnalytics()
   injectSpeedInsights()
-} catch {}
+} catch {
+  // Optional telemetry init; ignore if blocked by extensions
+}
 
 // Register Service Worker for PWA
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
