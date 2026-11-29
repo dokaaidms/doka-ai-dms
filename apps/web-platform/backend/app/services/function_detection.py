@@ -41,6 +41,7 @@ class DocumentQuality(Enum):
     DAMAGED = "damaged"
     INCOMPLETE = "incomplete"
     UNREADABLE = "unreadable"
+    UNKNOWN = "unknown"
 
 
 @dataclass
@@ -148,7 +149,7 @@ class FunctionDetectionService:
                 r'invoice\s+no[:\s]+[\w-]+',
                 r'inv[-/]?\s*[\d]+',
                 r'total[:\s]*[.\d,]+',
-                r'due\s+date[:\s]*[\d{4}-\d{2}-\d{2}]'
+                r'due\s+date[:\s]*\d{4}-\d{2}-\d{2}'
             ],
             DocumentFunction.BILL_OF_LADING: [
                 r'bill\s+of\s+lading',
@@ -308,7 +309,7 @@ class FunctionDetectionService:
         
         # AI-enhanced detection (if available)
         ai_confidence = 0.0
-        if self.ai_service.is_available():
+        if getattr(self.ai_service, "is_available", lambda: False)() and hasattr(self.ai_service, "classify_document"):
             try:
                 ai_result = self.ai_service.classify_document(text, metadata)
                 if ai_result and ai_result.get("confidence", 0) > 0.7:
@@ -431,8 +432,8 @@ class FractureDetectionService:
         # Determine quality level
         if quality_scores:
             sorted_quality = sorted(quality_scores.items(), key=lambda x: x[1], reverse=True)
-            best_quality = sorted_quality[0][0]
-            confidence = sorted_quality[0][1] / sum(score for _, score in quality_scores)
+            best_quality = DocumentQuality(sorted_quality[0][0])
+            confidence = sorted_quality[0][1] / sum(quality_scores.values())
         else:
             best_quality = DocumentQuality.ACCEPTABLE
             confidence = 0.5
@@ -458,7 +459,7 @@ class FractureDetectionService:
         
         # AI-enhanced detection (if available)
         ai_confidence = 0.0
-        if self.ai_service.is_available() and image_data:
+        if getattr(self.ai_service, "is_available", lambda: False)() and hasattr(self.ai_service, "analyze_image_quality") and image_data:
             try:
                 ai_result = self.ai_service.analyze_image_quality(image_data)
                 if ai_result:

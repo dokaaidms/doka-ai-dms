@@ -241,7 +241,12 @@ async def _process_action(payload: TelegramActionPayload) -> dict[str, Any]:
 
     if action_type == "doka_receipt_scan":
         from ...services.receipt_extractor import ReceiptExtractorService
-        raw_text = payload.raw_message or ""
+        raw_text = (payload.raw_message or "").strip()
+        if not raw_text:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="Receipt OCR text is required.",
+            )
         financial = ReceiptExtractorService.extract_financial_data(raw_text)
         vendor = financial.get("vendor", "Unknown Merchant")
         total = financial.get("total_amount", 0.0)

@@ -110,7 +110,7 @@ class TestFractureDetectionService:
         result = fracture_service.detect_fracture(text)
         
         assert result.quality_level == DocumentQuality.POOR
-        assert result.has_damage == True
+        assert result.damage_detected == True
     
     def test_detect_fracture_empty_text(self, fracture_service):
         """Test empty text handling"""

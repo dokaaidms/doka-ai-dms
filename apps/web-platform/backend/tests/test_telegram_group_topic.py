@@ -85,23 +85,47 @@ def test_outbound_messages_are_pinned_to_configured_topic(monkeypatch):
     assert calls[0]["payload"]["message_thread_id"] == 8
 
 
-def test_telegram_receipt_scan_fails_closed_without_verified_ocr(monkeypatch):
+def test_telegram_receipt_scan_extracts_and_notifies(monkeypatch):
     sent_messages = []
-    monkeypatch.setattr(
-        telegram,
-        "send_telegram_message",
-        lambda *args, **kwargs: sent_messages.append((args, kwargs)),
-    )
+
+    async def fake_send(*args, **kwargs):
+        sent_messages.append((args, kwargs))
+        return {"ok": True}
+
+    monkeypatch.setattr(telegram, "send_telegram_message", fake_send)
     payload = telegram.TelegramActionPayload(
         action="doka_receipt_scan",
         chat_id="-1003992125718",
         topic_id=8,
-        raw_message="ACME STORE\\nTOTAL 12500 MMK",
+        raw_message="ACME STORE\nTOTAL 12500 MMK",
+    )
+
+    result = asyncio.run(telegram._process_action(payload))
+
+    assert result["status"] == "success"
+    assert result["data"]["vendor"] == "ACME STORE"
+    assert result["data"]["total_amount"] == 12500.0
+    assert len(sent_messages) == 1
+
+
+def test_telegram_receipt_scan_fails_closed_without_verified_ocr(monkeypatch):
+    sent_messages = []
+
+    async def fake_send(*args, **kwargs):
+        sent_messages.append((args, kwargs))
+        return {"ok": True}
+
+    monkeypatch.setattr(telegram, "send_telegram_message", fake_send)
+    payload = telegram.TelegramActionPayload(
+        action="doka_receipt_scan",
+        chat_id="-1003992125718",
+        topic_id=8,
+        raw_message="   ",
     )
 
     with pytest.raises(telegram.HTTPException) as exc_info:
         asyncio.run(telegram._process_action(payload))
 
-    assert exc_info.value.status_code == 501
+    assert exc_info.value.status_code == 422
     assert sent_messages == []
 
