@@ -1,11 +1,11 @@
-"""
+﻿"""
 API Rate Limiting & Quotas Service
 Provides user-based rate limiting, API usage tracking, and quota management
 """
 import time
 import json
 from typing import Optional, Dict, Any, List
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, UTC
 from dataclasses import dataclass
 from pathlib import Path
 from loguru import logger
@@ -126,7 +126,7 @@ class RateLimitingService:
     def _check_rule(self, user_id: int, rule: RateLimitRule) -> Dict[str, Any]:
         """Check specific rate limit rule"""
         cache_key = f"{user_id}:{rule.id}"
-        current_time = datetime.utcnow()
+        current_time = datetime.now(UTC)
         
         # Get request history
         if cache_key not in self.request_cache:
@@ -243,7 +243,7 @@ class RateLimitingService:
             usage = APIUsage(
                 user_id=user_id,
                 endpoint=endpoint,
-                timestamp=datetime.utcnow(),
+                timestamp=datetime.now(UTC),
                 status_code=status_code,
                 response_time_ms=response_time_ms
             )
@@ -263,9 +263,9 @@ class RateLimitingService:
         """Get user API usage statistics"""
         try:
             if not date_from:
-                date_from = datetime.utcnow() - timedelta(days=7)
+                date_from = datetime.now(UTC) - timedelta(days=7)
             if not date_to:
-                date_to = datetime.utcnow()
+                date_to = datetime.now(UTC)
             
             # Get usage records
             usage_records = self._get_user_usage(user_id, date_from, date_to)
@@ -317,7 +317,7 @@ class RateLimitingService:
                 daily_storage_mb=daily_storage_mb,
                 monthly_requests=monthly_requests,
                 monthly_storage_mb=monthly_storage_mb,
-                reset_date=datetime.utcnow().replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
+                reset_date=datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
             )
             
             self._save_user_quota(quota)
@@ -338,14 +338,14 @@ class RateLimitingService:
                 return {"allowed": True, "quota": None}
             
             # Check if quota needs reset
-            if datetime.utcnow() >= quota.reset_date:
+            if datetime.now(UTC) >= quota.reset_date:
                 # Reset quota
-                quota.reset_date = datetime.utcnow().replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
+                quota.reset_date = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
                 self._save_user_quota(quota)
             
             # Get current usage
-            today = datetime.utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
-            usage_records = self._get_user_usage(user_id, today, datetime.utcnow())
+            today = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+            usage_records = self._get_user_usage(user_id, today, datetime.now(UTC))
             
             daily_requests_used = len(usage_records)
             

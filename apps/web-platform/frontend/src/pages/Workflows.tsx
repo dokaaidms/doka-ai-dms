@@ -12,17 +12,12 @@ import {
   Send,
   Database,
   Cloud,
-  ChevronRight,
   Terminal,
   Trash2,
-  Sliders,
-  Cpu,
-  Info,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Switch } from '@/components/ui/switch';
-import { Card, CardContent } from '@/components/ui/card';
 
 export interface StaticStage {
   id: string;

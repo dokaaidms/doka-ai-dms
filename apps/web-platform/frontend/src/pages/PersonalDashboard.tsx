@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { Activity, ArrowDownToLine, ArrowRight, Cloud, CloudUpload, FileCheck2, FileText, HardDrive, RefreshCw, ShieldCheck, Sparkles, FolderOpen, Clock3, CircleAlert, LockKeyhole, ChevronRight } from 'lucide-react';
+import { Activity, ArrowDownToLine, ArrowRight, Cloud, CloudUpload, FileCheck2, FileText, HardDrive, RefreshCw, ShieldCheck, Sparkles, FolderOpen, CircleAlert, LockKeyhole, ChevronRight } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';

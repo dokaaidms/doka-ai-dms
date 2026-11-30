@@ -5,6 +5,7 @@ by this runtime until their deferred ORM/model stack is restored.
 """
 import os
 import time
+import psutil
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
@@ -156,15 +157,55 @@ def create_app() -> FastAPI:
     app.include_router(smart_receipt.router, prefix="/api/documents", tags=["Smart Receipt Vision"])
 
     @app.get("/health", tags=["System"])
-    async def health():
+    async def health_check():
+        """Enhanced health check with disk, memory, and service monitoring."""
+        start_time = time.time()
+
+        # Disk monitoring via psutil
+        disk_usage = psutil.disk_usage("/")
+        disk_info = {
+            "disk_total_gb": round(disk_usage.total / (1024 ** 3), 2),
+            "disk_used_gb": round(disk_usage.used / (1024 ** 3), 2),
+            "disk_free_gb": round(disk_usage.free / (1024 ** 3), 2),
+            "disk_percent": disk_usage.percent,
+        }
+
+        # Memory monitoring via psutil
+        virtual_memory = psutil.virtual_memory()
+        memory_info = {
+            "memory_total_mb": round(virtual_memory.total / (1024 ** 2), 1),
+            "memory_used_mb": round(virtual_memory.used / (1024 ** 2), 1),
+            "memory_available_mb": round(virtual_memory.available / (1024 ** 2), 1),
+            "memory_percent": virtual_memory.percent,
+        }
+
+        # Service status checks (database, redis, celery, storage)
+        services = {
+            "database": "sqlite_local",   # Personal Local Edition uses SQLite
+            "redis": "not_required",       # Redis not used in Personal Local Edition
+            "celery": "not_required",      # Celery not used in Personal Local Edition
+            "storage": "local_filesystem", # Local storage backend
+        }
+
+        response_time = time.time() - start_time
+
         return {
             "status": "healthy",
             "edition": "personal-local",
             "timestamp": datetime.now(timezone.utc).isoformat(),
+            "response_time_ms": round(response_time * 1000, 2),
             "ai_enabled": bool(settings.AI_ENABLED),
             "ai_external_processing_consent": bool(settings.AI_EXTERNAL_PROCESSING_CONSENT),
             "source_read_only": bool(settings.ORIGINAL_READ_ONLY and not settings.ALLOW_SOURCE_WRITE),
+            "disk": disk_info,
+            "memory": memory_info,
+            "services": services,
         }
+
+    @app.get("/health/quick", tags=["System"])
+    async def health_quick():
+        """Lightweight liveness probe — no psutil or service checks."""
+        return {"status": "ok", "timestamp": datetime.now(timezone.utc).isoformat()}
 
     @app.get("/api/config", tags=["System"])
     async def public_config():

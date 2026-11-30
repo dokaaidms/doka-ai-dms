@@ -21,22 +21,17 @@ import {
 } from '@/components/ui/select';
 import {
   Search,
-  Filter,
   Download,
-  Calendar,
   User,
   Activity,
   FileText,
   Settings,
-  Shield,
   Trash2,
   AlertTriangle,
   RefreshCw,
-  CheckCircle2,
   Clock,
   ShieldCheck,
 } from 'lucide-react';
-import { Skeleton } from '@/components/ui/skeleton';
 
 const API_BASE = '/api';
 
@@ -171,8 +166,8 @@ export default function AuditLogsPage() {
   const [actionFilter, setActionFilter] = useState('all');
   const [resourceFilter, setResourceFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
-  const [dateFrom, setDateFrom] = useState('');
-  const [dateTo, setDateTo] = useState('');
+  const [dateFrom] = useState('');
+  const [dateTo] = useState('');
 
   const loadAuditLogs = useCallback(async () => {
     setLoading(true);
@@ -189,7 +184,7 @@ export default function AuditLogsPage() {
         const data = await response.json();
         if (data.items && data.items.length > 0) {
           setLogs(
-            data.items.map((item: any) => ({
+            data.items.map((item: { id: number; timestamp: string; username: string; action: string; document_id?: number | null; details?: string; ip_address?: string }) => ({
               id: item.id,
               timestamp: item.timestamp,
               user: item.username,

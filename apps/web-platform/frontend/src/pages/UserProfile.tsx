@@ -1,15 +1,12 @@
 import { useState } from 'react';
-import { User, Mail, Lock, Bell, Shield, Save, CheckCircle2, ShieldCheck, Key, Clock } from 'lucide-react';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
+import { User, Mail, Lock, Shield, Save, CheckCircle2, ShieldCheck, Key } from 'lucide-react';
+import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Switch } from '@/components/ui/switch';
-import { Separator } from '@/components/ui/separator';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
-import { useFieldValidation, validationRules, ValidationMessage, ValidatedInput, PasswordStrength } from '@/components/FormValidation';
-import { success, error } from '@/components/Toast';
+import { success } from '@/components/Toast';
 
 export default function UserProfile() {
   const [loading, setLoading] = useState(false);
@@ -24,20 +21,6 @@ export default function UserProfile() {
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-
-  // Notification settings
-  const [emailNotifications, setEmailNotifications] = useState(true);
-  const [pushNotifications, setPushNotifications] = useState(false);
-
-  // Validation
-  const usernameValidation = useFieldValidation(username, [validationRules.required(), validationRules.minLength(3)], true);
-  const emailValidation = useFieldValidation(email, [validationRules.required(), validationRules.email()], true);
-  const newPasswordValidation = useFieldValidation(newPassword, [validationRules.password()], true);
-  const confirmPasswordValidation = useFieldValidation(
-    confirmPassword,
-    [validationRules.match(newPassword, 'Passwords do not match')],
-    true
-  );
 
   const handleProfileSave = async () => {
     setLoading(true);
@@ -60,14 +43,6 @@ export default function UserProfile() {
       setLoading(false);
       success('Security password changed successfully');
     }, 400);
-  };
-
-  const handleNotificationSave = async () => {
-    setLoading(true);
-    setTimeout(() => {
-      setLoading(false);
-      success('Notification preferences updated');
-    }, 300);
   };
 
   return (

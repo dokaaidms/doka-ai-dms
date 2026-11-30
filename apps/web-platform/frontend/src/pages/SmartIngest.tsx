@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { 
-  Receipt, Shield, MessageSquare, FileCheck, Search, 
-  Send, RefreshCw, Upload, Eye, EyeOff, Check, AlertCircle, FileText
+  Receipt, Shield, MessageSquare, Search, 
+  Send, RefreshCw, FileText
 } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';

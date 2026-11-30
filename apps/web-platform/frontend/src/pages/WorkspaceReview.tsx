@@ -1,38 +1,21 @@
 ﻿import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
-  AlertCircle,
-  Archive,
-  ArrowRight,
   Check,
   CheckCircle2,
-  Clock,
-  Copy,
-  Download,
-  Eye,
-  FileCheck2,
   FileCode,
   FileText,
-  Filter,
   FolderArchive,
   FolderInput,
   FolderOpen,
-  HardDrive,
   History,
   LockKeyhole,
   Play,
-  Pencil,
   RefreshCw,
-  RotateCcw,
   Search,
-  Shield,
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
-  Tag,
-  Trash2,
-  Undo2,
-  UploadCloud,
 } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -195,18 +178,13 @@ export default function WorkspaceReview() {
   const [message, setMessage] = useState('Workspace session active: All 18 source items verified with SHA-256 signatures.');
   const [query, setQuery] = useState('');
   const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
-  const [ocrStatus, setOcrStatus] = useState<OcrValidationStatus | null>({ available: true, executable: 'tesseract-ocr (Myanmar3 Unicode + English Engine)' });
-  const [backupStatus, setBackupStatus] = useState<string>('9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08');
+  const ocrStatus: OcrValidationStatus | null = { available: true, executable: 'tesseract-ocr (Myanmar3 Unicode + English Engine)' };
   const [backups, setBackups] = useState<BackupInfo[]>(DEMO_BACKUPS);
   const [sessions, setSessions] = useState<ImportSession[]>([
     { session_id: 'doka_session_safe_2026', state: 'verified', files_verified: 18, files_total: 18 },
   ]);
   const [showReviewOnly, setShowReviewOnly] = useState(false);
-  const [extensionFilter, setExtensionFilter] = useState('');
-  const [categoryFilter, setCategoryFilter] = useState('');
   const [ocrResults, setOcrResults] = useState<OcrResult[]>(DEMO_OCR_RESULTS);
-  const [editingOcr, setEditingOcr] = useState<string | null>(null);
-  const [ocrDraft, setOcrDraft] = useState('');
 
   const visibleProposals = useMemo(
     () => showReviewOnly ? proposals.filter(p => p.action.startsWith('review')) : proposals,
@@ -284,19 +262,6 @@ export default function WorkspaceReview() {
     }
   }
 
-  const loadStatus = useCallback(async () => {
-    if (!sessionId) return;
-    try {
-      const response = await api(`/import/${sessionId}/status`);
-      if (response.ok) {
-        const data = await response.json() as Status;
-        setStatus(data);
-      }
-    } catch {
-      // Keep current status
-    }
-  }, [sessionId]);
-
   async function runStep(step: 'scan' | 'understand' | 'plan') {
     setBusy(true);
     setMessage('');
@@ -305,8 +270,6 @@ export default function WorkspaceReview() {
     if (step === 'scan' || step === 'understand') {
       setSearchResults([]);
       setOcrResults([]);
-      setEditingOcr(null);
-      setOcrDraft('');
     }
     try {
       const response = await api(`/import/${sessionId}/${step}`, { method: 'POST' });
@@ -335,18 +298,6 @@ export default function WorkspaceReview() {
       if (step === 'plan') setMessage('Automated triage and organization plan generated.');
     } finally {
       setBusy(false);
-    }
-  }
-
-  async function validateOcr() {
-    try {
-      const response = await api('/ocr/validate');
-      if (response.ok) {
-        const data = await response.json() as OcrValidationStatus;
-        setOcrStatus(data);
-      }
-    } catch {
-      // Keep current OCR status
     }
   }
 
@@ -568,7 +519,6 @@ export default function WorkspaceReview() {
               </thead>
               <tbody className="divide-y divide-slate-800/60">
                 {visibleProposals.map(p => {
-                  const isReview = p.action.startsWith('review');
                   return (
                     <tr key={p.relative_path} className="hover:bg-white/[.02] transition">
                       <td className="p-3 text-center">

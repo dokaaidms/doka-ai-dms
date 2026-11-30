@@ -4,7 +4,7 @@ Provides document version history, comparison, and rollback functionality
 """
 import uuid
 from typing import Optional, List, Dict, Any
-from datetime import datetime
+from datetime import datetime, UTC
 from dataclasses import dataclass
 from pathlib import Path
 import json
@@ -127,7 +127,7 @@ class DocumentVersioningService:
                     parent_version_id=versions[-1].id if versions else None,
                     comment=comment,
                     created_by=user_id,
-                    created_at=datetime.utcnow(),
+                    created_at=datetime.now(UTC),
                     file_path=str(version_file_path),
                     file_hash=file_hash,
                     metadata=metadata or {},

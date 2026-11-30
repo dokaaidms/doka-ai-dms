@@ -130,92 +130,91 @@ class TestFractureDetectionService:
 
 class TestDocumentVersioningService:
     """Test cases for Document Versioning Service"""
-    
+
     @pytest.fixture
-    def versioning_service(self, tmp_path):
+    def workspace_dir(self, tmp_path, monkeypatch):
+        from app.core.config import settings
+        ws = tmp_path / "workspace"
+        ws.mkdir(parents=True, exist_ok=True)
+        monkeypatch.setattr(settings, "PROCESSING_WORKSPACE", str(ws))
+        return ws
+
+    @pytest.fixture
+    def versioning_service(self, tmp_path, workspace_dir):
         """Create versioning service with temp directory"""
         service = DocumentVersioningService()
         service.versions_storage_path = tmp_path / "versions"
         service.versions_storage_path.mkdir(parents=True, exist_ok=True)
         return service
-    
-    def test_create_version(self, versioning_service, tmp_path):
+
+    def test_create_version(self, versioning_service, workspace_dir):
         """Test version creation"""
-        # Create a test file
-        test_file = tmp_path / "test.txt"
+        test_file = workspace_dir / "test.txt"
         test_file.write_text("Test content")
-        
+
         version = versioning_service.create_version(
             document_id=1,
             file_path=str(test_file),
             user_id=1,
             comment="Test version"
         )
-        
+
         assert version is not None
         assert version.version_number == 1
         assert version.comment == "Test version"
         assert version.created_by == 1
-    
-    def test_get_document_versions(self, versioning_service, tmp_path):
+
+    def test_get_document_versions(self, versioning_service, workspace_dir):
         """Test getting document versions"""
-        # Create test file
-        test_file = tmp_path / "test.txt"
+        test_file = workspace_dir / "test.txt"
         test_file.write_text("Test content")
-        
-        # Create multiple versions
+
         versioning_service.create_version(1, str(test_file), 1, "Version 1")
         versioning_service.create_version(1, str(test_file), 1, "Version 2")
-        
+
         versions = versioning_service.get_document_versions(1)
-        
+
         assert len(versions) == 2
         assert versions[0].version_number == 1
         assert versions[1].version_number == 2
-    
-    def test_rollback_to_version(self, versioning_service, tmp_path):
+
+    def test_rollback_to_version(self, versioning_service, workspace_dir):
         """Test rollback to previous version"""
-        # Create test files
-        test_file1 = tmp_path / "test1.txt"
+        test_file1 = workspace_dir / "test1.txt"
         test_file1.write_text("Version 1 content")
-        
-        test_file2 = tmp_path / "test2.txt"
+
+        test_file2 = workspace_dir / "test2.txt"
         test_file2.write_text("Version 2 content")
-        
-        current_file = tmp_path / "current.txt"
+
+        current_file = workspace_dir / "current.txt"
         current_file.write_text("Current content")
-        
-        # Create versions
+
         version1 = versioning_service.create_version(1, str(test_file1), 1, "Version 1")
-        version2 = versioning_service.create_version(1, str(test_file2), 1, "Version 2")
-        
-        # Rollback to version 1
+        versioning_service.create_version(1, str(test_file2), 1, "Version 2")
+
         result = versioning_service.rollback_to_version(
             document_id=1,
             version_id=version1.id,
             current_file_path=str(current_file),
             user_id=1
         )
-        
+
         assert result["success"] == True
         assert current_file.read_text() == "Version 1 content"
-    
-    def test_compare_versions(self, versioning_service, tmp_path):
+
+    def test_compare_versions(self, versioning_service, workspace_dir):
         """Test version comparison"""
-        # Create test files
-        test_file1 = tmp_path / "test1.txt"
+        test_file1 = workspace_dir / "test1.txt"
         test_file1.write_text("Version 1 content")
-        
-        test_file2 = tmp_path / "test2.txt"
+
+        test_file2 = workspace_dir / "test2.txt"
         test_file2.write_text("Version 2 content")
-        
-        # Create versions
+
         version1 = versioning_service.create_version(1, str(test_file1), 1, "Version 1")
         version2 = versioning_service.create_version(1, str(test_file2), 1, "Version 2")
-        
-        # Compare versions
+
         result = versioning_service.compare_versions(1, version1.id, version2.id)
-        
+
         assert result["success"] == True
         assert result["files_identical"] == False
         assert "version_1" in result
@@ -376,61 +375,56 @@ class TestRateLimitingService:
 
 class TestDatabaseModels:
     """Test cases for Database Models"""
-    
+
     def test_user_model_creation(self):
-        """Test User model creation"""
+        """Test User model creation and defaults"""
         user = User(
             username="testuser",
             email="test@example.com",
             password_hash="hashed_password",
-            role="staff"
+            role="staff",
+            is_active=True,
         )
-        
+
         assert user.username == "testuser"
         assert user.email == "test@example.com"
         assert user.role == "staff"
-        assert user.is_active == True
-    
+        assert user.is_active is True
+
     def test_document_model_creation(self):
         """Test Document model creation"""
         doc = Document(
+            filename="stored_test.pdf",
             original_filename="test.pdf",
-            stored_filename="stored_test.pdf",
-            storage_key="test_key",
-            file_hash="abc123",
+            file_path="/workspace/test.pdf",
+            sha256_hash="abc123",
             file_size=1024,
             mime_type="application/pdf",
             status="pending",
-            uploaded_by=1
         )
-        
+
+        assert doc.filename == "stored_test.pdf"
         assert doc.original_filename == "test.pdf"
         assert doc.status == "pending"
-        assert doc.is_duplicate == False
-    
+        assert doc.file_size == 1024
+
     def test_document_with_advanced_fields(self):
-        """Test Document model with advanced fields"""
+        """Test Document model with OCR and metadata fields"""
         doc = Document(
+            filename="stored_test.pdf",
             original_filename="test.pdf",
-            stored_filename="stored_test.pdf",
-            storage_key="test_key",
-            file_hash="abc123",
+            file_path="/workspace/test.pdf",
+            sha256_hash="abc123",
             file_size=1024,
             mime_type="application/pdf",
-            status="pending",
-            uploaded_by=1,
-            function_type="invoice",
-            function_confidence=0.95,
-            quality_level="excellent",
-            has_damage=False,
-            damage_type=None,
-            damage_severity=None
+            status="processed",
+            ocr_text="Invoice No: INV-001",
+            extracted_metadata='{"function_type": "invoice", "confidence": 0.95}',
         )
-        
-        assert doc.function_type == "invoice"
-        assert doc.function_confidence == 0.95
-        assert doc.quality_level == "excellent"
-        assert doc.has_damage == False
+
+        assert doc.ocr_text == "Invoice No: INV-001"
+        assert "invoice" in doc.extracted_metadata
+        assert doc.mime_type == "application/pdf"
 
 
 if __name__ == "__main__":

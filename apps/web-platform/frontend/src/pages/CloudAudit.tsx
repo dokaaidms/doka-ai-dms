@@ -1,18 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
-  AlertCircle,
   CheckCircle2,
   Clock,
-  Download,
   FileCheck2,
   FileText,
-  Filter,
-  Key,
-  LockKeyhole,
   RefreshCw,
   Search,
-  ShieldAlert,
   ShieldCheck,
   UserCheck,
 } from 'lucide-react';
@@ -118,13 +112,11 @@ const DEMO_AUDIT_EVENTS: CloudAuditEvent[] = [
 export default function CloudAudit() {
   const [events, setEvents] = useState<CloudAuditEvent[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
   const [filterType, setFilterType] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
 
   const refresh = useCallback(async () => {
     setLoading(true);
-    setError('');
     try {
       const data = await listCloudAuditEvents(100);
       if (data.events && data.events.length > 0) {

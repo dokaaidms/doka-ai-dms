@@ -9,11 +9,7 @@ import {
   Copy,
   Check,
   TrendingUp,
-  AlertTriangle,
-  HardDrive,
   FileText,
-  Search,
-  ExternalLink,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';

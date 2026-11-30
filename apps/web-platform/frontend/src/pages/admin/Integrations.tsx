@@ -1,18 +1,15 @@
 import {
-  AlertCircle,
   Cloud,
   Github,
   MessageCircle,
   ShieldCheck,
   CheckCircle2,
   HardDrive,
-  Cpu,
   Database,
   Lock,
-  ExternalLink,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
+import { Card } from '@/components/ui/card';
 
 const services = [
   {
