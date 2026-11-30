@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -19,27 +19,14 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import {
   Shield,
   Plus,
   Trash2,
-  Key,
-  Settings,
   ShieldCheck,
-  Lock,
-  UserCheck,
   CheckCircle2,
-  Users,
 } from 'lucide-react';
-import { Skeleton } from '@/components/ui/skeleton';
 
 const API_BASE = '/api';
 
@@ -99,9 +86,6 @@ const DEMO_ROLES: Role[] = [
   },
 ];
 
-const RESOURCES = ['documents', 'users', 'settings', 'reports', 'audit', 'system'];
-const ACTIONS = ['create', 'read', 'update', 'delete', 'approve', 'export'];
-
 function getToken() {
   return localStorage.getItem('access_token');
 }
@@ -119,9 +103,7 @@ async function apiFetch(url: string, options: RequestInit = {}) {
 export default function PermissionsPage() {
   const [roles, setRoles] = useState<Role[]>(DEMO_ROLES);
   const [permissions, setPermissions] = useState<Permission[]>(DEMO_PERMISSIONS);
-  const [loading, setLoading] = useState(false);
   const [showRoleDialog, setShowRoleDialog] = useState(false);
-  const [showPermissionDialog, setShowPermissionDialog] = useState(false);
   const [formData, setFormData] = useState({
     name: '',
     description: '',
@@ -130,32 +112,35 @@ export default function PermissionsPage() {
   });
 
   useEffect(() => {
-    loadPermissions();
-  }, []);
+    let cancelled = false;
+    async function loadPermissions() {
+      try {
+        const [rolesResp, permsResp] = await Promise.all([
+          apiFetch(`${API_BASE}/admin/roles`),
+          apiFetch(`${API_BASE}/admin/permissions`),
+        ]);
 
-  async function loadPermissions() {
-    try {
-      const [rolesResp, permsResp] = await Promise.all([
-        apiFetch(`${API_BASE}/admin/roles`),
-        apiFetch(`${API_BASE}/admin/permissions`),
-      ]);
-
-      if (rolesResp.ok) {
-        const rolesData = await rolesResp.json();
-        if (rolesData.roles && rolesData.roles.length > 0) {
-          setRoles(rolesData.roles);
+        if (!cancelled && rolesResp.ok) {
+          const rolesData = await rolesResp.json();
+          if (rolesData.roles && rolesData.roles.length > 0) {
+            setRoles(rolesData.roles);
+          }
         }
-      }
-      if (permsResp.ok) {
-        const permsData = await permsResp.json();
-        if (permsData.permissions && permsData.permissions.length > 0) {
-          setPermissions(permsData.permissions);
+        if (!cancelled && permsResp.ok) {
+          const permsData = await permsResp.json();
+          if (permsData.permissions && permsData.permissions.length > 0) {
+            setPermissions(permsData.permissions);
+          }
         }
+      } catch {
+        // Keep demo roles
       }
-    } catch {
-      // Keep demo roles
     }
-  }
+    void loadPermissions();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   function handleCreateRole(e: React.FormEvent) {
     e.preventDefault();
@@ -169,20 +154,6 @@ export default function PermissionsPage() {
     };
     setRoles(prev => [...prev, newRole]);
     setShowRoleDialog(false);
-    setFormData({ name: '', description: '', resource: 'documents', action: 'read' });
-  }
-
-  function handleCreatePermission(e: React.FormEvent) {
-    e.preventDefault();
-    const newPerm: Permission = {
-      id: Date.now(),
-      name: `${formData.action}_${formData.resource}`,
-      description: `Can ${formData.action} on ${formData.resource}`,
-      resource: formData.resource,
-      action: formData.action,
-    };
-    setPermissions(prev => [...prev, newPerm]);
-    setShowPermissionDialog(false);
     setFormData({ name: '', description: '', resource: 'documents', action: 'read' });
   }
 

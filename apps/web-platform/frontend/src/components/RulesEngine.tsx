@@ -1,9 +1,8 @@
 import { useState, useEffect } from 'react';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Label } from '@/components/ui/label';
@@ -16,7 +15,6 @@ import {
   AlertCircle,
   CheckCircle,
   Pencil,
-  Settings,
   TestTube2,
   Zap,
   ArrowRight,
@@ -27,7 +25,6 @@ import {
   Clock,
   User,
   Flag,
-  ShieldCheck,
   CheckCircle2,
 } from 'lucide-react';
 
@@ -154,10 +151,9 @@ async function apiFetch(url: string, options: RequestInit = {}) {
 
 export default function RulesEngine() {
   const [rules, setRules] = useState<Rule[]>(DEFAULT_RULES);
-  const [loading, setLoading] = useState(false);
   const [showCreateDialog, setShowCreateDialog] = useState(false);
   const [editingRule, setEditingRule] = useState<Rule | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
   // New rule form state
@@ -271,11 +267,11 @@ export default function RulesEngine() {
     setRuleActions(ruleActions.filter((_, i) => i !== index));
   }
 
-  function updateAction(index: number, key: 'type' | 'params', val: any) {
+  function updateAction(index: number, key: 'type' | 'params', val: string | Record<string, string>) {
     const next = [...ruleActions];
-    if (key === 'type') {
+    if (key === 'type' && typeof val === 'string') {
       next[index] = { type: val, params: { [val === 'set_folder' ? 'target_folder' : 'tag']: '' } };
-    } else {
+    } else if (key === 'params' && typeof val === 'object') {
       next[index] = { ...next[index], params: val };
     }
     setRuleActions(next);

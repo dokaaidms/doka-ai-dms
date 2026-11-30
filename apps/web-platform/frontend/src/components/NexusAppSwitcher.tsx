@@ -238,19 +238,16 @@ export function NexusAppSwitcher({
   onSignOut,
 }: NexusAppSwitcherProps) {
   const [isOpen, setIsOpen] = useState(false);
-  const [isLocal, setIsLocal] = useState(false);
+  const [isLocal] = useState(() =>
+    typeof window !== "undefined" &&
+    (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1")
+  );
   const [hoveredApp, setHoveredApp] = useState<string | null>(null);
-  const [mounted, setMounted] = useState(false);
   const [dropdownPos, setDropdownPos] = useState<{ top: number; left: number }>({ top: 0, left: 0 });
   const buttonRef = useRef<HTMLButtonElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    setMounted(true);
-    if (typeof window !== "undefined") {
-      setIsLocal(window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1");
-    }
-
     const handleClickOutside = (event: MouseEvent) => {
       if (
         dropdownRef.current &&
@@ -595,7 +592,7 @@ export function NexusAppSwitcher({
         />
       </button>
 
-      {isOpen && mounted && createPortal(dropdownElement, document.body)}
+      {isOpen && typeof document !== "undefined" && createPortal(dropdownElement, document.body)}
     </div>
   );
 }

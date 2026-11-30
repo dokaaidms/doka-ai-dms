@@ -4,17 +4,11 @@ import {
   Palette,
   ShieldCheck,
   SlidersHorizontal,
-  Key,
-  Database,
   Lock,
-  Globe,
-  Bell,
-  Cpu,
 } from 'lucide-react';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card } from '@/components/ui/card';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
 
 export default function SettingsPage() {
   return (
