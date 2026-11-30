@@ -4,7 +4,7 @@ from __future__ import annotations
 from enum import Enum
 from typing import Any, Dict, List, Optional
 from datetime import datetime
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class UserRole(str, Enum):
@@ -77,8 +77,7 @@ class RuleResponse(BaseModel):
     created_at: Optional[datetime] = None
     last_triggered: Optional[datetime] = None
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class TemplateCreate(BaseModel):
@@ -103,8 +102,7 @@ class FolderPermissionResponse(BaseModel):
     permission: str
     created_at: Optional[datetime] = None
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class UserFolderPermissionAssign(BaseModel):
