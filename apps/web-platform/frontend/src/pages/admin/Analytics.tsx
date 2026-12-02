@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import { Skeleton } from '@/components/ui/skeleton';
 
-const API_BASE = '/api';
+import { DOKA_API_BASE as API_BASE, dokaApiFetch as apiFetch } from '@/lib/apiClient';
 
 const COLORS = ['#2563eb', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#06b6d4', '#84cc16'];
 
@@ -29,19 +29,6 @@ interface AnalyticsData {
   error_rates: Array<{ name: string; rate: number }>;
 }
 
-function getToken() {
-  return localStorage.getItem('access_token');
-}
-
-async function apiFetch(url: string, options: RequestInit = {}) {
-  const token = getToken();
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    ...((options.headers as Record<string, string>) || {}),
-  };
-  if (token) headers['Authorization'] = `Bearer ${token}`;
-  return fetch(url, { ...options, headers });
-}
 
 // Mock data for demonstration (in real app, this would come from API)
 const mockAnalyticsData: AnalyticsData = {

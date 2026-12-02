@@ -1,13 +1,21 @@
-import { useState } from 'react';
-import { 
-  Receipt, Shield, MessageSquare, Search, 
-  Send, RefreshCw, FileText
+import { useEffect, useState } from 'react';
+import {
+  AlertCircle,
+  Receipt,
+  Shield,
+  MessageSquare,
+  Search,
+  Send,
+  Sparkles,
+  FileText,
 } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
+import { dokaApiFetch } from '@/lib/apiClient';
+import { listCloudDocuments, type CloudDocument } from '@/lib/cloudDocuments';
 
 interface ReceiptRecord {
   id: string;
@@ -67,15 +75,27 @@ export default function SmartIngest() {
     },
   ]);
 
+  // Cloud documents corpus
+  const [cloudDocs, setCloudDocs] = useState<CloudDocument[]>([]);
+  const [receiptTextInput, setReceiptTextInput] = useState(
+    'Vendor: Yangon Express Hardware\nDate: 2026-12-01\nSubtotal: 42000 MMK\nCommercial Tax (5%): 2100 MMK\nTotal: 44100 MMK'
+  );
+  const [extractingReceipt, setExtractingReceipt] = useState(false);
+  const [receiptError, setReceiptError] = useState<string | null>(null);
+
   // Multi-Doc Chat State
   const [chatQuestion, setChatQuestion] = useState('');
-  const [chatAnswer, setChatAnswer] = useState<string | null>(
-    'Based on Document A [Quarterly Logistics Report, Page 4] and Document B [Vendor SLA, Page 12], cross-border customs turnaround improved by 34% following automated manifest clearance, reducing demurrage charges.'
-  );
-  const [chatCitations, setChatCitations] = useState<CitationItem[]>([
-    { docTitle: 'Quarterly Logistics Report.pdf', page: 4, snippet: 'Customs turnaround improved by 34% on Southeast Asia maritime routes.' },
-    { docTitle: 'Vendor SLA Agreement.pdf', page: 12, snippet: 'Demurrage waiver applies when automated manifest clearance is verified.' }
-  ]);
+  const [askingChat, setAskingChat] = useState(false);
+  const [chatError, setChatError] = useState<string | null>(null);
+  const [chatProvider, setChatProvider] = useState<string | null>(null);
+  const [chatAnswer, setChatAnswer] = useState<string | null>(null);
+  const [chatCitations, setChatCitations] = useState<CitationItem[]>([]);
+
+  useEffect(() => {
+    listCloudDocuments()
+      .then((res) => setCloudDocs(Array.isArray(res?.documents) ? res.documents : []))
+      .catch(() => setCloudDocs([]));
+  }, []);
 
   // PII Redaction State
   const [rawText, setRawText] = useState(
@@ -121,31 +141,71 @@ export default function SmartIngest() {
     setRedactionStats(stats);
   };
 
-  const handleSimulateNewReceipt = () => {
-    const newRec: ReceiptRecord = {
-      id: `REC-2026-00${receipts.length + 1}`,
-      source: 'Telegram',
-      vendor: 'Aroma Cafe & Bakery',
-      date: '2026-11-22',
-      currency: 'MMK',
-      total: 12500,
-      tax: 625,
-      category: 'Meals & Entertainment',
-      status: 'Parsed',
-    };
-    setReceipts([newRec, ...receipts]);
+  const handleExtractReceiptAI = async () => {
+    if (!receiptTextInput.trim()) return;
+    setExtractingReceipt(true);
+    setReceiptError(null);
+    try {
+      const res = await dokaApiFetch('/api/documents/standalone/extract-receipt', {
+        method: 'POST',
+        body: JSON.stringify({ receipt_text: receiptTextInput }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data?.detail || `Receipt extraction failed (HTTP ${res.status})`);
+      }
+      const ext = data.extracted_data || {};
+      const newRec: ReceiptRecord = {
+        id: `REC-${Date.now().toString().slice(-6)}`,
+        source: 'Manual Upload',
+        vendor: String(ext.vendor || 'Unknown Vendor'),
+        date: String(ext.date || new Date().toISOString().slice(0, 10)),
+        currency: String(ext.currency || 'MMK'),
+        total: Number(ext.total_amount || 0),
+        tax: Number(ext.tax_amount || 0),
+        category: String(ext.category || 'Expense'),
+        status: 'Parsed',
+      };
+      setReceipts((prev) => [newRec, ...prev]);
+    } catch (err) {
+      setReceiptError(err instanceof Error ? err.message : 'AI receipt extraction failed.');
+    } finally {
+      setExtractingReceipt(false);
+    }
   };
 
-  const handleAskQuestion = (e: React.FormEvent) => {
+  const handleAskQuestion = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!chatQuestion.trim()) return;
-    setChatAnswer(
-      `Direct Answer regarding "${chatQuestion}": Verified across 2 queried documents. Relevant provisions found in [Document Audit 2026, Page 2] and [Company Policy, Page 7].`
-    );
-    setChatCitations([
-      { docTitle: 'Document Audit 2026.pdf', page: 2, snippet: 'Compliance verified with 100% adherence to digital ledger standards.' },
-      { docTitle: 'Company Policy Manual.pdf', page: 7, snippet: 'Authorized signatures and receipt vouchers must be registered within 48 hours.' }
-    ]);
+    setAskingChat(true);
+    setChatError(null);
+    try {
+      const res = await dokaApiFetch('/api/docs/chat', {
+        method: 'POST',
+        body: JSON.stringify({
+          document_ids: cloudDocs.slice(0, 10).map((d) => d.id),
+          question: chatQuestion.trim(),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data?.detail || `Document Q&A failed (HTTP ${res.status})`);
+      }
+      setChatAnswer(String(data.answer || 'No answer returned.'));
+      setChatProvider(data.provider ? String(data.provider) : null);
+      const srcs = Array.isArray(data.sources) ? data.sources : [];
+      setChatCitations(
+        srcs.map((s: Record<string, unknown>, idx: number) => ({
+          docTitle: String(s.filename || `Cloud Document ${idx + 1}`),
+          page: 1,
+          snippet: `Folder: ${String(s.folder_path || '/')} · Grounded via ${String(data.provider || 'Free AI')}`,
+        }))
+      );
+    } catch (err) {
+      setChatError(err instanceof Error ? err.message : 'Failed to query cloud documents.');
+    } finally {
+      setAskingChat(false);
+    }
   };
 
   return (
@@ -199,17 +259,29 @@ export default function SmartIngest() {
       {/* TAB 1: SMART RECEIPT INGESTION */}
       {activeTab === 'receipts' && (
         <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <h2 className="text-sm font-semibold text-white">Automated Messaging Receipt Ledger</h2>
-              <p className="text-xs text-slate-400">Incoming expenses from Telegram Bot and WhatsApp Business webhooks</p>
-            </div>
-            <div className="flex gap-2">
-              <Button size="sm" variant="outline" onClick={handleSimulateNewReceipt} className="text-xs border-slate-700 bg-slate-900">
-                <RefreshCw className="w-3.5 h-3.5 mr-1.5 text-cyan-400" />
-                Simulate Telegram Ingest
+          <div className="flex flex-col gap-3 rounded-xl border border-slate-800 bg-slate-900/60 p-4">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-semibold text-white">AI Receipt &amp; Invoice Extractor (Free Plan)</h2>
+                <p className="text-xs text-slate-400">Paste Myanmar/English receipt text to extract vendor, tax, currency &amp; total via Gemini / OpenRouter / Cloudflare AI.</p>
+              </div>
+              <Button size="sm" onClick={() => void handleExtractReceiptAI()} disabled={extractingReceipt || !receiptTextInput.trim()} className="text-xs bg-cyan-600 hover:bg-cyan-500 text-white">
+                <Sparkles className="w-3.5 h-3.5 mr-1.5" />
+                {extractingReceipt ? 'Extracting…' : 'Extract Receipt w/ AI'}
               </Button>
             </div>
+            <Textarea
+              rows={3}
+              value={receiptTextInput}
+              onChange={(e) => setReceiptTextInput(e.target.value)}
+              className="bg-slate-950 border-slate-800 text-xs text-slate-200 font-mono"
+            />
+            {receiptError && (
+              <div className="flex items-center gap-2 text-xs text-rose-300" role="alert">
+                <AlertCircle className="w-3.5 h-3.5" />
+                <span>{receiptError}</span>
+              </div>
+            )}
           </div>
 
           <div className="border border-slate-800 rounded-xl overflow-hidden bg-slate-900/60">
@@ -279,18 +351,32 @@ export default function SmartIngest() {
                     placeholder="e.g. What were the key freight turnaround changes in Q3?"
                     className="bg-slate-950 border-slate-800 text-xs text-slate-200 focus-visible:ring-cyan-500"
                   />
-                  <Button type="submit" size="sm" className="bg-cyan-600 hover:bg-cyan-500 text-white text-xs">
+                  <Button type="submit" size="sm" disabled={askingChat || !chatQuestion.trim()} className="bg-cyan-600 hover:bg-cyan-500 text-white text-xs">
                     <Send className="w-3.5 h-3.5 mr-1" />
-                    Query
+                    {askingChat ? 'Querying…' : 'Query'}
                   </Button>
                 </form>
 
+                {chatError && (
+                  <div className="flex items-center gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-300" role="alert">
+                    <AlertCircle className="w-4 h-4 flex-shrink-0" />
+                    <span>{chatError}</span>
+                  </div>
+                )}
+
                 {chatAnswer && (
                   <div className="p-4 rounded-xl bg-slate-950/70 border border-slate-800 space-y-3">
-                    <div className="text-xs font-semibold text-cyan-300 uppercase tracking-wider">
-                      Synthesized Analysis
+                    <div className="flex items-center justify-between">
+                      <div className="text-xs font-semibold text-cyan-300 uppercase tracking-wider">
+                        Synthesized Analysis
+                      </div>
+                      {chatProvider && (
+                        <Badge variant="outline" className="text-[10px] border-cyan-500/30 text-cyan-300">
+                          {chatProvider}
+                        </Badge>
+                      )}
                     </div>
-                    <p className="text-xs text-slate-200 leading-relaxed">{chatAnswer}</p>
+                    <p className="text-xs text-slate-200 leading-relaxed whitespace-pre-wrap">{chatAnswer}</p>
                   </div>
                 )}
               </CardContent>
@@ -324,27 +410,21 @@ export default function SmartIngest() {
                 <CardDescription className="text-xs text-slate-400">Selected documents for synthesis</CardDescription>
               </CardHeader>
               <CardContent className="space-y-2 text-xs">
-                <div className="flex items-center gap-2 p-2.5 rounded-lg bg-slate-950 border border-slate-800">
-                  <FileText className="w-4 h-4 text-cyan-400 flex-shrink-0" />
-                  <div className="truncate flex-1">
-                    <div className="font-medium text-slate-200 truncate">Quarterly Logistics Report.pdf</div>
-                    <div className="text-[10px] text-slate-500">42 pages - Vectorized</div>
+                {cloudDocs.length === 0 ? (
+                  <div className="p-3 rounded-lg bg-slate-950 border border-slate-800 text-slate-400">
+                    No cloud documents found in your vault yet. Upload files under Cloud Documents to include them in Q&amp;A.
                   </div>
-                </div>
-                <div className="flex items-center gap-2 p-2.5 rounded-lg bg-slate-950 border border-slate-800">
-                  <FileText className="w-4 h-4 text-cyan-400 flex-shrink-0" />
-                  <div className="truncate flex-1">
-                    <div className="font-medium text-slate-200 truncate">Vendor SLA Agreement.pdf</div>
-                    <div className="text-[10px] text-slate-500">18 pages - Vectorized</div>
-                  </div>
-                </div>
-                <div className="flex items-center gap-2 p-2.5 rounded-lg bg-slate-950 border border-slate-800">
-                  <FileText className="w-4 h-4 text-cyan-400 flex-shrink-0" />
-                  <div className="truncate flex-1">
-                    <div className="font-medium text-slate-200 truncate">Document Audit 2026.pdf</div>
-                    <div className="text-[10px] text-slate-500">8 pages - Vectorized</div>
-                  </div>
-                </div>
+                ) : (
+                  cloudDocs.slice(0, 6).map((doc) => (
+                    <div key={doc.id} className="flex items-center gap-2 p-2.5 rounded-lg bg-slate-950 border border-slate-800">
+                      <FileText className="w-4 h-4 text-cyan-400 flex-shrink-0" />
+                      <div className="truncate flex-1">
+                        <div className="font-medium text-slate-200 truncate">{doc.filename}</div>
+                        <div className="text-[10px] text-slate-500">{doc.folder_path} · {doc.status}</div>
+                      </div>
+                    </div>
+                  ))
+                )}
               </CardContent>
             </Card>
           </div>

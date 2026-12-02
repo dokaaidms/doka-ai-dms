@@ -7,7 +7,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Switch } from '@/components/ui/switch';
 import { Search, Brain, FileText, Star, Sparkles, TrendingUp, AlertCircle, RefreshCw } from 'lucide-react';
 
-const API_BASE = '/api';
+import { DOKA_API_BASE as API_BASE, dokaApiFetch as apiFetch } from '@/lib/apiClient';
 
 interface SearchResult {
   document_id: number;
@@ -29,19 +29,6 @@ interface SemanticSearchResponse {
   total_results: number;
 }
 
-function getToken() {
-  return localStorage.getItem('access_token');
-}
-
-async function apiFetch(url: string, options: RequestInit = {}) {
-  const token = getToken();
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    ...((options.headers as Record<string, string>) || {}),
-  };
-  if (token) headers['Authorization'] = `Bearer ${token}`;
-  return fetch(url, { ...options, headers });
-}
 
 export default function SemanticSearch() {
   const [query, setQuery] = useState('');

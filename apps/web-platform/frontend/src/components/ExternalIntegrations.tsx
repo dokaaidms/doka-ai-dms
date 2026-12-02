@@ -9,7 +9,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Label } from '@/components/ui/label';
 import { Link, RefreshCw, TestTube, Settings, Shield, Ship, Globe, CheckCircle, AlertCircle, Trash2, Plus } from 'lucide-react';
 
-const API_BASE = '/api';
+import { DOKA_API_BASE as API_BASE, dokaApiFetch as apiFetch } from '@/lib/apiClient';
 
 interface Integration {
   id: number;
@@ -22,19 +22,6 @@ interface Integration {
   status: 'active' | 'inactive' | 'error';
 }
 
-function getToken() {
-  return localStorage.getItem('access_token');
-}
-
-async function apiFetch(url: string, options: RequestInit = {}) {
-  const token = getToken();
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    ...((options.headers as Record<string, string>) || {}),
-  };
-  if (token) headers['Authorization'] = `Bearer ${token}`;
-  return fetch(url, { ...options, headers });
-}
 
 const INTEGRATION_TYPES = [
   { value: 'customs', label: 'Customs API', icon: Shield, description: 'Myanmar Customs Authority integration' },

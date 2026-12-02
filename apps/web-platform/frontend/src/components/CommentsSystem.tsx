@@ -6,6 +6,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { success, error } from './Toast';
+import { dokaApiFetch } from '@/lib/apiClient';
 
 export interface Comment {
   id: string;
@@ -37,20 +38,14 @@ export default function CommentsSystem({ documentId }: CommentsSystemProps) {
 
   const loadComments = useCallback(async () => {
     try {
-      const token = localStorage.getItem('access_token');
-      const response = await fetch(`/api/documents/${documentId}/comments`, {
-        headers: {
-          'Authorization': `Bearer ${token}`,
-        },
-      });
+      const response = await dokaApiFetch(`/api/documents/${documentId}/comments`);
 
       if (!response.ok) throw new Error('Failed to load comments');
 
       const data = await response.json();
-      setComments(data);
+      setComments(Array.isArray(data) ? data : []);
     } catch {
-      // Use mock data for demo
-      setComments(generateMockComments());
+      setComments([]);
     }
   }, [documentId]);
 
@@ -73,15 +68,10 @@ export default function CommentsSystem({ documentId }: CommentsSystemProps) {
 
     setLoading(true);
     try {
-      const token = localStorage.getItem('access_token');
       const mentions = extractMentions(newComment);
 
-      const response = await fetch(`/api/documents/${documentId}/comments`, {
+      const response = await dokaApiFetch(`/api/documents/${documentId}/comments`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`,
-        },
         body: JSON.stringify({
           content: newComment,
           mentions,
@@ -91,13 +81,14 @@ export default function CommentsSystem({ documentId }: CommentsSystemProps) {
 
       if (!response.ok) throw new Error('Failed to post comment');
 
+      const saved = await response.json().catch(() => ({}));
       const newCommentData: Comment = {
-        id: Date.now().toString(),
-        userId: 'current-user',
-        username: localStorage.getItem('username') || 'You',
+        id: String(saved.id || Date.now()),
+        userId: String(saved.userId || 'current-user'),
+        username: String(saved.username || localStorage.getItem('username') || 'You'),
         content: newComment,
         mentions,
-        createdAt: new Date(),
+        createdAt: new Date(String(saved.createdAt || Date.now())),
         parentId: replyTo || undefined,
       };
 
@@ -128,15 +119,10 @@ export default function CommentsSystem({ documentId }: CommentsSystemProps) {
 
     setLoading(true);
     try {
-      const token = localStorage.getItem('access_token');
       const mentions = extractMentions(editContent);
 
-      const response = await fetch(`/api/documents/${documentId}/comments/${commentId}`, {
+      const response = await dokaApiFetch(`/api/documents/${documentId}/comments/${commentId}`, {
         method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`,
-        },
         body: JSON.stringify({
           content: editContent,
           mentions,
@@ -166,12 +152,8 @@ export default function CommentsSystem({ documentId }: CommentsSystemProps) {
   const handleDeleteComment = async (commentId: string) => {
     setLoading(true);
     try {
-      const token = localStorage.getItem('access_token');
-      const response = await fetch(`/api/documents/${documentId}/comments/${commentId}`, {
+      const response = await dokaApiFetch(`/api/documents/${documentId}/comments/${commentId}`, {
         method: 'DELETE',
-        headers: {
-          'Authorization': `Bearer ${token}`,
-        },
       });
 
       if (!response.ok) throw new Error('Failed to delete comment');
@@ -433,36 +415,4 @@ export default function CommentsSystem({ documentId }: CommentsSystemProps) {
       </CardContent>
     </Card>
   );
-}
-
-function generateMockComments(): Comment[] {
-  const now = new Date();
-  return [
-    {
-      id: '1',
-      userId: '2',
-      username: 'Jane Smith',
-      content: 'This document looks great! @John can you review the financial section?',
-      mentions: ['John'],
-      createdAt: new Date(now.getTime() - 1000 * 60 * 30),
-      replies: [
-        {
-          id: '2',
-          userId: '1',
-          username: 'John Doe',
-          content: 'Sure, I will review it by end of day.',
-          mentions: [],
-          createdAt: new Date(now.getTime() - 1000 * 60 * 15),
-        },
-      ],
-    },
-    {
-      id: '3',
-      userId: '3',
-      username: 'Bob Johnson',
-      content: 'I noticed a few formatting issues in the appendix. Should we fix those before sharing?',
-      mentions: [],
-      createdAt: new Date(now.getTime() - 1000 * 60 * 60 * 2),
-    },
-  ];
 }

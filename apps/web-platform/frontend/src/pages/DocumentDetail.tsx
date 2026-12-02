@@ -8,7 +8,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Slider } from '@/components/ui/slider';
 import { ArrowLeft, Eye, Download, Trash2, Lock, Unlock, Clock, FileText, Tag, Calendar, HardDrive, CheckCircle, XCircle, ZoomIn, ZoomOut, RotateCw, ChevronLeft, ChevronRight, Maximize2, Minimize2, Link, Check } from 'lucide-react';
 
-const API_BASE = '/api';
+import { DOKA_API_BASE as API_BASE, dokaApiFetch as apiFetch } from '@/lib/apiClient';
 
 interface Document {
   id: number;
@@ -37,19 +37,6 @@ interface Document {
   expiry_date?: string;
 }
 
-function getToken() {
-  return localStorage.getItem('access_token');
-}
-
-async function apiFetch(url: string, options: RequestInit = {}) {
-  const token = getToken();
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    ...((options.headers as Record<string, string>) || {}),
-  };
-  if (token) headers['Authorization'] = `Bearer ${token}`;
-  return fetch(url, { ...options, headers });
-}
 
 function StatusBadge({ status }: { status: string }) {
   const statusColors: Record<string, string> = {

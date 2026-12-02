@@ -12,9 +12,10 @@ import json
 import logging
 import os
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Literal
 from urllib.parse import quote
+from uuid import uuid4
 
 from fastapi import Depends, FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -30,6 +31,8 @@ from storage_b2 import B2PartReceipt, MultipartUpload
 from b2_quota import evaluate_b2_quota
 from storage_contracts_compat import SignedUpload, StorageObjectRef
 from stream_hash import hash_response_stream
+from d1 import D1Database, D1DatabaseError
+from free_ai import call_free_ai_text, extract_json_object, get_worker_ai_usage
 
 
 bearer = HTTPBearer(auto_error=False)
@@ -1608,6 +1611,606 @@ async def permanently_delete_document(request: Request, document_id: str, user_i
     return {"deleted": True, "document_id": document_id, "objects_deleted": len(objects)}
 
 
+class DocChatRequest(BaseModel):
+    document_ids: list[str] = Field(default_factory=list, max_length=25)
+    question: str = Field(min_length=1, max_length=2000)
+    context_text: str | None = Field(default=None, max_length=12000)
+
+
+class ReceiptExtractRequest(BaseModel):
+    receipt_text: str | None = Field(default=None, max_length=12000)
+
+
+class BatchTagRequest(BaseModel):
+    document_ids: list[str] = Field(min_length=1, max_length=20)
+
+
+class CommentCreateRequest(BaseModel):
+    content: str = Field(min_length=1, max_length=4000)
+    mentions: list[str] = Field(default_factory=list, max_length=20)
+    parent_id: str | None = Field(default=None, max_length=64)
+
+
+class CommentUpdateRequest(BaseModel):
+    content: str = Field(min_length=1, max_length=4000)
+    mentions: list[str] = Field(default_factory=list, max_length=20)
+
+
+class ShareCreateRequest(BaseModel):
+    document_id: str = Field(min_length=1, max_length=64)
+    expires_at: str | None = None
+    expires_seconds: int = Field(default=3600, ge=60, le=3600)
+
+
+async def _ensure_d1_collaboration_tables(db: D1Database) -> None:
+    await db.execute(
+        "CREATE TABLE IF NOT EXISTS doka_doc_comments ("
+        "id TEXT PRIMARY KEY, document_id TEXT NOT NULL, owner_id TEXT NOT NULL, "
+        "username TEXT NOT NULL, content TEXT NOT NULL, mentions_json TEXT NOT NULL, "
+        "parent_id TEXT, created_at TEXT NOT NULL, updated_at TEXT)"
+    )
+    await db.execute(
+        "CREATE TABLE IF NOT EXISTS doka_doc_shares ("
+        "id TEXT PRIMARY KEY, document_id TEXT NOT NULL, owner_id TEXT NOT NULL, "
+        "url TEXT NOT NULL, expires_at TEXT NOT NULL, created_at TEXT NOT NULL, "
+        "access_count INTEGER NOT NULL DEFAULT 0)"
+    )
+
+
+async def _get_owned_doc(request: Request, document_id: str, user_id: str) -> dict:
+    base = _base(request)
+    token = _token_from_request(request)
+    query = (
+        f"select=id,owner_id,filename,content_type,size_bytes,folder_path,status,metadata,object_key,storage_provider,storage_status"
+        f"&id=eq.{quote(document_id, safe='')}&owner_id=eq.{quote(user_id, safe='')}&deleted_at=is.null&limit=1"
+    )
+    status, rows = await _fetch(
+        request,
+        f"{base}/rest/v1/doka_documents?{query}",
+        headers={**_supabase_headers(request, token), "Accept": "application/json"},
+    )
+    if status >= 300:
+        raise HTTPException(status_code=503, detail=f"Document lookup failed ({status}).")
+    if not isinstance(rows, list) or not rows:
+        raise HTTPException(status_code=404, detail="Document not found.")
+    return rows[0]
+
+
+@app.get("/api/ai/usage")
+async def worker_ai_usage(request: Request, user_id: str = Depends(require_user)):
+    _ = user_id
+    return get_worker_ai_usage(lambda k, d="": _env(request, k, d))
+
+
+@app.get("/api/docs/chat/status")
+async def docs_chat_status(request: Request, user_id: str = Depends(require_user)):
+    _ = user_id
+    usage = get_worker_ai_usage(lambda k, d="": _env(request, k, d))
+    return {
+        "available": bool(usage["active_chain"]),
+        "chat_available": bool(usage["active_chain"]),
+        "active_chain": usage["active_chain"],
+        "edition": "cloud-api-free",
+    }
+
+
+@app.post("/api/docs/chat")
+async def docs_chat(request: Request, payload: DocChatRequest, user_id: str = Depends(require_user)):
+    base = _base(request)
+    token = _token_from_request(request)
+    query = (
+        f"select=id,filename,content_type,size_bytes,folder_path,status,metadata"
+        f"&owner_id=eq.{quote(user_id, safe='')}&deleted_at=is.null&order=created_at.desc&limit=40"
+    )
+    status, rows = await _fetch(
+        request,
+        f"{base}/rest/v1/doka_documents?{query}",
+        headers={**_supabase_headers(request, token), "Accept": "application/json"},
+    )
+    docs = rows if status < 300 and isinstance(rows, list) else []
+    if payload.document_ids:
+        wanted = set(payload.document_ids)
+        docs = [d for d in docs if str(d.get("id")) in wanted] or docs[:10]
+    else:
+        docs = docs[:12]
+
+    doc_lines = []
+    sources = []
+    for d in docs:
+        meta = d.get("metadata") if isinstance(d.get("metadata"), dict) else {}
+        summary = (
+            f"id={d.get('id')} | file={d.get('filename')} | folder={d.get('folder_path','/')} "
+            f"| type={d.get('content_type')} | status={d.get('status')} | metadata={json.dumps(meta, ensure_ascii=False)[:400]}"
+        )
+        doc_lines.append(summary)
+        sources.append({"id": d.get("id"), "filename": d.get("filename"), "folder_path": d.get("folder_path", "/")})
+
+    extra_ctx = f"\nUser-supplied text/excerpt:\n{payload.context_text.strip()}" if payload.context_text else ""
+    docs_block = "\n".join(doc_lines) if doc_lines else "No stored cloud documents matched yet."
+    system_prompt = (
+        "You are Doka AI DMS assistant. Answer clearly in the user's language (English or Burmese) "
+        "based ONLY on the cloud document metadata/context provided. Cite matching filenames clearly. "
+        "If the context does not contain a specific detail, state honestly what is present and what is missing."
+    )
+    user_prompt = f"Cloud Documents:\n{docs_block}{extra_ctx}\n\nQuestion: {payload.question.strip()}"
+    try:
+        answer, provider = await call_free_ai_text(
+            lambda k, d="": _env(request, k, d),
+            system_prompt=system_prompt,
+            user_prompt=user_prompt,
+            max_tokens=900,
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return {"answer": answer, "sources": sources, "provider": provider, "method": "free-ai-worker"}
+
+
+@app.post("/api/documents/{document_id}/extract-receipt")
+async def extract_receipt_endpoint(request: Request, document_id: str, user_id: str = Depends(require_user)):
+    raw_body = await request.body()
+    receipt_text = ""
+    if raw_body:
+        try:
+            body_obj = json.loads(raw_body)
+            if isinstance(body_obj, dict):
+                receipt_text = str(body_obj.get("receipt_text") or "").strip()[:12000]
+        except ValueError:
+            pass
+
+    doc = None
+    if document_id != "standalone":
+        doc = await _get_owned_doc(request, document_id, user_id)
+
+    doc_desc = (
+        f"Filename: {doc.get('filename')}\nContent-Type: {doc.get('content_type')}\nMetadata: {json.dumps(doc.get('metadata') or {})}"
+        if doc
+        else "Standalone receipt text upload"
+    )
+    prompt_body = receipt_text or doc_desc
+    system_prompt = (
+        "Extract invoice/receipt fields from the provided document info. Respond ONLY with valid JSON: "
+        '{"vendor":"string","total_amount":0,"currency":"MMK|USD","tax_amount":0,"date":"YYYY-MM-DD","category":"string","confidence":0.0}'
+    )
+    try:
+        raw_out, provider = await call_free_ai_text(
+            lambda k, d="": _env(request, k, d),
+            system_prompt=system_prompt,
+            user_prompt=prompt_body,
+            max_tokens=450,
+            temperature=0.1,
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    parsed = extract_json_object(raw_out) or {}
+    extracted = {
+        "vendor": str(parsed.get("vendor") or (doc.get("filename") if doc else "Unknown Vendor"))[:160],
+        "total_amount": parsed.get("total_amount") if isinstance(parsed.get("total_amount"), (int, float)) else 0,
+        "currency": str(parsed.get("currency") or "MMK")[:10],
+        "tax_amount": parsed.get("tax_amount") if isinstance(parsed.get("tax_amount"), (int, float)) else 0,
+        "date": str(parsed.get("date") or datetime.now(timezone.utc).date().isoformat())[:20],
+        "category": str(parsed.get("category") or "Expense & Receipt")[:80],
+        "confidence": float(parsed.get("confidence")) if isinstance(parsed.get("confidence"), (int, float)) else 0.8,
+        "provider": provider,
+    }
+    if doc:
+        await _audit(request, user_id, "extract_receipt", document_id, doc.get("filename"), {"provider": provider})
+    return {"extracted_data": extracted, "provider": provider}
+
+
+@app.post("/api/tags/auto-tag/{document_id}")
+async def auto_tag_document(request: Request, document_id: str, user_id: str = Depends(require_user)):
+    doc = await _get_owned_doc(request, document_id, user_id)
+    meta = dict(doc.get("metadata") or {}) if isinstance(doc.get("metadata"), dict) else {}
+    system_prompt = (
+        "Generate 3 to 5 concise lowercase tags and 1 category for an enterprise document. "
+        'Respond ONLY with JSON: {"category":"...","tags":["tag1","tag2","tag3"]}'
+    )
+    user_prompt = (
+        f"Filename: {doc.get('filename')}\nFolder: {doc.get('folder_path','/')}\n"
+        f"Content-Type: {doc.get('content_type')}\nExisting Metadata: {json.dumps(meta)}"
+    )
+    try:
+        raw_out, provider = await call_free_ai_text(
+            lambda k, d="": _env(request, k, d),
+            system_prompt=system_prompt,
+            user_prompt=user_prompt,
+            max_tokens=300,
+            temperature=0.2,
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    parsed = extract_json_object(raw_out) or {}
+    tags = [str(t).strip()[:40] for t in (parsed.get("tags") or []) if str(t).strip()][:6]
+    category = str(parsed.get("category") or meta.get("category") or "General Document")[:80]
+    if not tags:
+        tags = [category.lower().replace(" ", "-"), "cloud-dms"]
+    meta["ai_tags"] = tags
+    meta["category"] = category
+    meta["ai_tag_provider"] = provider
+    await _update_document_fields(request, document_id, user_id, {"metadata": meta})
+    await _audit(request, user_id, "auto_tag", document_id, doc.get("filename"), {"tags": tags, "provider": provider})
+    return {"document_id": document_id, "tags": tags, "category": category, "provider": provider}
+
+
+@app.post("/api/tags/batch-tag")
+async def batch_auto_tag(request: Request, payload: BatchTagRequest, user_id: str = Depends(require_user)):
+    results = []
+    for doc_id in payload.document_ids[:10]:
+        try:
+            res = await auto_tag_document(request, doc_id, user_id)
+            results.append({"document_id": doc_id, "status": "tagged", **res})
+        except HTTPException as exc:
+            results.append({"document_id": doc_id, "status": "error", "detail": exc.detail})
+    return {"results": results}
+
+
+@app.get("/api/audit-trail")
+async def list_audit_trail_compat(
+    request: Request,
+    document_id: str | None = Query(default=None, max_length=64),
+    user_id: str = Depends(require_user),
+):
+    base = _base(request)
+    token = _token_from_request(request)
+    filters = [
+        "select=id,document_id,action,filename,metadata,created_at",
+        f"owner_id=eq.{quote(user_id, safe='')}",
+        "order=created_at.desc",
+        "limit=100",
+    ]
+    if document_id:
+        filters.append(f"document_id=eq.{quote(document_id, safe='')}")
+    status, rows = await _fetch(
+        request,
+        f"{base}/rest/v1/doka_audit_events?{'&'.join(filters)}",
+        headers={**_supabase_headers(request, token), "Accept": "application/json"},
+    )
+    if status >= 300:
+        raise HTTPException(status_code=503, detail=f"Audit trail lookup failed ({status}).")
+    out = []
+    for row in (rows if isinstance(rows, list) else []):
+        meta = row.get("metadata") if isinstance(row.get("metadata"), dict) else {}
+        out.append({
+            "id": str(row.get("id")),
+            "timestamp": row.get("created_at"),
+            "userId": user_id,
+            "username": str(meta.get("user") or "Authenticated Owner"),
+            "action": str(row.get("action") or "event"),
+            "entityType": "document" if row.get("document_id") else "system",
+            "entityId": str(row.get("document_id") or ""),
+            "entityName": str(row.get("filename") or "Workspace Event"),
+            "details": json.dumps(meta, ensure_ascii=False) if meta else str(row.get("action") or ""),
+            "ipAddress": str(meta.get("ip") or "cloud-edge"),
+            "userAgent": "Doka-Cloud-Worker",
+            "severity": "warning" if "delete" in str(row.get("action") or "") else "info",
+        })
+    return out
+
+
+@app.get("/api/audit/logs")
+async def list_audit_logs_compat(
+    request: Request,
+    action: str | None = Query(default=None, max_length=64),
+    user_id: str = Depends(require_user),
+):
+    rows = await list_audit_trail_compat(request, None, user_id)
+    if action and action != "all":
+        rows = [r for r in rows if str(r.get("action", "")).lower() == action.lower()]
+    items = [
+        {
+            "id": idx + 1,
+            "timestamp": r.get("timestamp"),
+            "username": r.get("username"),
+            "action": r.get("action"),
+            "document_id": r.get("entityId") or None,
+            "details": r.get("details"),
+            "ip_address": r.get("ipAddress"),
+        }
+        for idx, r in enumerate(rows)
+    ]
+    return {"items": items}
+
+
+@app.get("/api/search/semantic")
+async def semantic_search_compat(
+    request: Request,
+    q: str = Query(default="", max_length=500),
+    user_id: str = Depends(require_user),
+):
+    base = _base(request)
+    token = _token_from_request(request)
+    query_str = (
+        f"select=id,filename,content_type,size_bytes,folder_path,status,metadata,created_at"
+        f"&owner_id=eq.{quote(user_id, safe='')}&deleted_at=is.null&order=created_at.desc&limit=100"
+    )
+    status, rows = await _fetch(
+        request,
+        f"{base}/rest/v1/doka_documents?{query_str}",
+        headers={**_supabase_headers(request, token), "Accept": "application/json"},
+    )
+    docs = rows if status < 300 and isinstance(rows, list) else []
+    q_low = q.strip().lower()
+    terms = [t for t in re.split(r"\s+", q_low) if t]
+    scored = []
+    for d in docs:
+        hay = f"{d.get('filename','')} {d.get('folder_path','')} {json.dumps(d.get('metadata') or {})}".lower()
+        hits = sum(1 for t in terms if t in hay)
+        if not terms or hits > 0:
+            scored.append({
+                "id": d.get("id"),
+                "filename": d.get("filename"),
+                "folder_path": d.get("folder_path", "/"),
+                "status": d.get("status"),
+                "score": round(min(0.99, 0.45 + 0.15 * hits), 2) if terms else 0.9,
+                "snippet": json.dumps(d.get("metadata") or {}, ensure_ascii=False)[:180],
+            })
+    scored.sort(key=lambda x: x["score"], reverse=True)
+    return {"results": scored[:25], "query": q, "total": len(scored)}
+
+
+@app.get("/api/admin/roles")
+async def admin_roles_list(user_id: str = Depends(require_user)):
+    _ = user_id
+    return {
+        "roles": [
+            {"id": 1, "name": "Owner", "description": "Full vault & free AI management privileges", "is_system": True, "permissions": []},
+            {"id": 2, "name": "Compliance Reviewer", "description": "Inspect audit logs and approve cloud documents", "is_system": True, "permissions": []},
+            {"id": 3, "name": "Vault Viewer", "description": "Read-only document preview access", "is_system": True, "permissions": []},
+        ]
+    }
+
+
+@app.get("/api/admin/permissions")
+async def admin_permissions_list(user_id: str = Depends(require_user)):
+    _ = user_id
+    return {
+        "permissions": [
+            {"id": 1, "name": "read_documents", "description": "View and preview cloud documents", "resource": "documents", "action": "read"},
+            {"id": 2, "name": "upload_documents", "description": "Upload new documents to Supabase/B2 vault", "resource": "documents", "action": "create"},
+            {"id": 3, "name": "delete_documents", "description": "Trash or purge cloud documents", "resource": "documents", "action": "delete"},
+            {"id": 4, "name": "ai_chat_extract", "description": "Run Free-Tier Gemini/OpenRouter Q&A and Receipt Extraction", "resource": "ai", "action": "execute"},
+        ]
+    }
+
+
+@app.get("/api/rules")
+async def list_worker_rules(user_id: str = Depends(require_user)):
+    _ = user_id
+    return {
+        "rules": [
+            {"id": "rule-free-ocr", "name": "Auto-Tag Uploaded Receipts & PDFs", "condition": "content_type includes pdf or image", "action": "auto_tag_gemini_free", "enabled": True},
+            {"id": "rule-pii-mask", "name": "Myanmar NRC PII Redaction Gate", "condition": "detect NRC/phone/card", "action": "mask_before_export", "enabled": True},
+        ]
+    }
+
+
+@app.get("/api/templates")
+async def list_worker_templates(user_id: str = Depends(require_user)):
+    _ = user_id
+    return {
+        "templates": [
+            {"id": "tpl-kyc", "name": "Myanmar KYC Verification Pack", "category": "Identity", "fields": ["NRC", "Full Name", "Issue Date"]},
+            {"id": "tpl-invoice", "name": "Commercial Tax Invoice Extract", "category": "Finance", "fields": ["Vendor", "Tax", "Total MMK/USD"]},
+        ]
+    }
+
+
+@app.get("/api/admin/stats")
+async def admin_stats(request: Request, user_id: str = Depends(require_user)):
+    base = _base(request)
+    token = _token_from_request(request)
+    query = (
+        f"select=id,status,metadata,size_bytes,created_at"
+        f"&owner_id=eq.{quote(user_id, safe='')}&deleted_at=is.null&limit=500"
+    )
+    status, rows = await _fetch(
+        request,
+        f"{base}/rest/v1/doka_documents?{query}",
+        headers={**_supabase_headers(request, token), "Accept": "application/json"},
+    )
+    if status >= 300:
+        raise HTTPException(status_code=503, detail=f"Stats lookup failed ({status}).")
+    docs = rows if isinstance(rows, list) else []
+    status_dist: dict[str, int] = {}
+    cat_dist: dict[str, int] = {}
+    for d in docs:
+        st_name = str(d.get("status") or "active")
+        status_dist[st_name] = status_dist.get(st_name, 0) + 1
+        meta = d.get("metadata") if isinstance(d.get("metadata"), dict) else {}
+        cat = str(meta.get("category") or "Uncategorized")
+        cat_dist[cat] = cat_dist.get(cat, 0) + 1
+    return {
+        "documents": {
+            "total": len(docs),
+            "pending_review": status_dist.get("review", 0),
+            "approved_today": status_dist.get("active", 0),
+            "rejected_today": status_dist.get("quarantined", 0),
+            "duplicates": 0,
+            "suspicious": status_dist.get("quarantined", 0),
+            "failed": 0,
+            "category_distribution": cat_dist,
+            "status_distribution": status_dist,
+        },
+        "users": {"total": 1, "active": 1},
+        "sops": {"total": 0, "overdue": 0},
+        "reminders": {"upcoming": 0},
+    }
+
+
+@app.get("/api/monitoring/health")
+async def monitoring_health(request: Request, user_id: str = Depends(require_user)):
+    _ = user_id
+    usage = get_worker_ai_usage(lambda k, d="": _env(request, k, d))
+    return {
+        "status": "healthy",
+        "edition": "cloudflare-worker",
+        "database": "d1+supabase",
+        "ai_active_providers": usage["active_chain"],
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+    }
+
+
+@app.get("/api/monitoring/services")
+async def monitoring_services(request: Request, user_id: str = Depends(require_user)):
+    _ = user_id
+    usage = get_worker_ai_usage(lambda k, d="": _env(request, k, d))
+    return {
+        "services": [
+            {"name": "Cloudflare Python Worker", "status": "healthy"},
+            {"name": "Supabase PostgREST & Auth", "status": "healthy" if _env(request, "SUPABASE_URL") else "unconfigured"},
+            {"name": "Free AI Gateway (Gemini / OpenRouter / CF)", "status": "healthy" if usage["active_chain"] else "unconfigured"},
+        ]
+    }
+
+
+@app.get("/api/monitoring/performance")
+async def monitoring_performance(user_id: str = Depends(require_user)):
+    _ = user_id
+    return {"edge_runtime": "cloudflare-workers-pyodide", "status": "ok"}
+
+
+@app.get("/api/monitoring/storage")
+async def monitoring_storage(request: Request, user_id: str = Depends(require_user)):
+    stats = await admin_stats(request, user_id)
+    return {"document_count": stats["documents"]["total"], "storage_provider": "supabase+b2"}
+
+
+@app.get("/api/documents/{document_id}/comments")
+async def list_document_comments(request: Request, document_id: str, user_id: str = Depends(require_user)):
+    await _get_owned_doc(request, document_id, user_id)
+    db = D1Database.from_request(request)
+    await _ensure_d1_collaboration_tables(db)
+    rows = await db.all(
+        "SELECT id, owner_id, username, content, mentions_json, parent_id, created_at, updated_at "
+        "FROM doka_doc_comments WHERE document_id = ? AND owner_id = ? ORDER BY created_at DESC",
+        (document_id, user_id),
+    )
+    out = []
+    for r in rows:
+        try:
+            mentions = json.loads(str(r.get("mentions_json") or "[]"))
+        except ValueError:
+            mentions = []
+        out.append({
+            "id": r.get("id"),
+            "userId": r.get("owner_id"),
+            "username": r.get("username"),
+            "content": r.get("content"),
+            "mentions": mentions,
+            "parentId": r.get("parent_id"),
+            "createdAt": r.get("created_at"),
+            "updatedAt": r.get("updated_at"),
+        })
+    return out
+
+
+@app.post("/api/documents/{document_id}/comments", status_code=201)
+async def create_document_comment(request: Request, document_id: str, payload: CommentCreateRequest, user_id: str = Depends(require_user)):
+    await _get_owned_doc(request, document_id, user_id)
+    db = D1Database.from_request(request)
+    await _ensure_d1_collaboration_tables(db)
+    cid = str(uuid4())
+    now_iso = datetime.now(timezone.utc).isoformat()
+    await db.execute(
+        "INSERT INTO doka_doc_comments (id, document_id, owner_id, username, content, mentions_json, parent_id, created_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        (cid, document_id, user_id, "Owner", payload.content.strip(), json.dumps(payload.mentions), payload.parent_id, now_iso),
+    )
+    return {
+        "id": cid,
+        "userId": user_id,
+        "username": "Owner",
+        "content": payload.content.strip(),
+        "mentions": payload.mentions,
+        "parentId": payload.parent_id,
+        "createdAt": now_iso,
+    }
+
+
+@app.put("/api/documents/{document_id}/comments/{comment_id}")
+async def update_document_comment(
+    request: Request,
+    document_id: str,
+    comment_id: str,
+    payload: CommentUpdateRequest,
+    user_id: str = Depends(require_user),
+):
+    await _get_owned_doc(request, document_id, user_id)
+    db = D1Database.from_request(request)
+    await _ensure_d1_collaboration_tables(db)
+    now_iso = datetime.now(timezone.utc).isoformat()
+    await db.execute(
+        "UPDATE doka_doc_comments SET content = ?, mentions_json = ?, updated_at = ? "
+        "WHERE id = ? AND document_id = ? AND owner_id = ?",
+        (payload.content.strip(), json.dumps(payload.mentions), now_iso, comment_id, document_id, user_id),
+    )
+    return {"id": comment_id, "content": payload.content.strip(), "updatedAt": now_iso}
+
+
+@app.delete("/api/documents/{document_id}/comments/{comment_id}")
+async def delete_document_comment(request: Request, document_id: str, comment_id: str, user_id: str = Depends(require_user)):
+    await _get_owned_doc(request, document_id, user_id)
+    db = D1Database.from_request(request)
+    await _ensure_d1_collaboration_tables(db)
+    await db.execute(
+        "DELETE FROM doka_doc_comments WHERE id = ? AND document_id = ? AND owner_id = ?",
+        (comment_id, document_id, user_id),
+    )
+    return {"deleted": True, "id": comment_id}
+
+
+@app.get("/api/documents/{document_id}/shares")
+async def list_document_shares(request: Request, document_id: str, user_id: str = Depends(require_user)):
+    await _get_owned_doc(request, document_id, user_id)
+    db = D1Database.from_request(request)
+    await _ensure_d1_collaboration_tables(db)
+    rows = await db.all(
+        "SELECT id, url, expires_at, created_at, access_count FROM doka_doc_shares "
+        "WHERE document_id = ? AND owner_id = ? ORDER BY created_at DESC",
+        (document_id, user_id),
+    )
+    return {"shares": rows}
+
+
+@app.post("/api/documents/share")
+async def create_document_share(request: Request, payload: ShareCreateRequest, user_id: str = Depends(require_user)):
+    doc = await _get_owned_doc(request, payload.document_id, user_id)
+    token = _token_from_request(request)
+    provider_name = str(doc.get("storage_provider") or "supabase")
+    router = build_storage_router(request, token, _storage_fetcher)
+    provider = _provider_for(router, provider_name)
+    try:
+        signed_url = await provider.get_signed_download(
+            StorageObjectRef(provider_name, str(doc["object_key"]), user_id),
+            expires_seconds=payload.expires_seconds,
+        )
+    except (RuntimeError, ValueError, NotImplementedError) as exc:
+        raise HTTPException(status_code=503, detail="Signed share URL could not be created.") from exc
+    sid = str(uuid4())
+    now_dt = datetime.now(timezone.utc)
+    now_iso = now_dt.isoformat()
+    exp_iso = (now_dt + timedelta(seconds=payload.expires_seconds)).isoformat()
+    db = D1Database.from_request(request)
+    await _ensure_d1_collaboration_tables(db)
+    await db.execute(
+        "INSERT INTO doka_doc_shares (id, document_id, owner_id, url, expires_at, created_at, access_count) "
+        "VALUES (?, ?, ?, ?, ?, ?, 0)",
+        (sid, payload.document_id, user_id, signed_url, exp_iso, now_iso),
+    )
+    await _audit(request, user_id, "share", payload.document_id, doc.get("filename"), {"expires_at": exp_iso})
+    return {"id": sid, "url": signed_url, "expiresAt": exp_iso, "createdAt": now_iso, "accessCount": 0}
+
+
+@app.delete("/api/documents/share/{link_id}")
+async def revoke_document_share(request: Request, link_id: str, user_id: str = Depends(require_user)):
+    db = D1Database.from_request(request)
+    await _ensure_d1_collaboration_tables(db)
+    await db.execute("DELETE FROM doka_doc_shares WHERE id = ? AND owner_id = ?", (link_id, user_id))
+    return {"deleted": True, "id": link_id}
+
+
 def _worker_config_value(name: str, scope: dict | None = None) -> str:
     """Read request-scoped Worker bindings first, then global bindings/local env."""
     if scope is not None:
@@ -1643,6 +2246,8 @@ def _cors_origins(scope: dict | None = None) -> list[str]:
         return configured
     # Keep known production origins available for local/legacy environments only.
     return [
+        "https://doka-dms.vercel.app",
+        "https://doka-ai-dms.vercel.app",
         "https://enterprise-ai-dms.vercel.app",
         "https://enterprise-ai-dms-logixaflow-9859.vercel.app",
         "https://enterprise-ai-dms-git-main-logixaflow-9859.vercel.app",
@@ -1678,7 +2283,7 @@ class WorkerAwareCORSMiddleware:
             allow_origins=_cors_origins(scope),
             allow_origin_regex=_cors_origin_regex(scope),
             allow_credentials=False,
-            allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+            allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
             allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
         )
         await middleware(scope, receive, send)

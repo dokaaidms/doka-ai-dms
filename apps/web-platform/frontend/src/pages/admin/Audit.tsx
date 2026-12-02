@@ -33,7 +33,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 
-const API_BASE = '/api';
+import { DOKA_API_BASE as API_BASE, dokaApiFetch as apiFetch } from '@/lib/apiClient';
 
 interface AuditLog {
   id: number;
@@ -120,19 +120,6 @@ const DEMO_LOGS: AuditLog[] = [
   },
 ];
 
-function getToken() {
-  return localStorage.getItem('access_token');
-}
-
-async function apiFetch(url: string, options: RequestInit = {}) {
-  const token = getToken();
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    ...((options.headers as Record<string, string>) || {}),
-  };
-  if (token) headers['Authorization'] = `Bearer ${token}`;
-  return fetch(url, { ...options, headers });
-}
 
 function formatDate(iso: string) {
   return new Date(iso).toLocaleDateString('en-US', {
@@ -182,28 +169,25 @@ export default function AuditLogsPage() {
       const response = await apiFetch(`${API_BASE}/audit/logs?${params.toString()}`);
       if (response.ok) {
         const data = await response.json();
-        if (data.items && data.items.length > 0) {
-          setLogs(
-            data.items.map((item: { id: number; timestamp: string; username: string; action: string; document_id?: number | null; details?: string; ip_address?: string }) => ({
-              id: item.id,
-              timestamp: item.timestamp,
-              user: item.username,
-              action: item.action.toLowerCase(),
-              resource_type: item.document_id ? 'document' : 'system',
-              resource_id: item.document_id?.toString() || null,
-              details: item.details || '',
-              ip_address: item.ip_address || '',
-              status: 'success',
-            }))
-          );
-        } else {
-          setLogs(DEMO_LOGS);
-        }
+        const rawItems = Array.isArray(data.items) ? data.items : [];
+        setLogs(
+          rawItems.map((item: { id: number; timestamp: string; username: string; action: string; document_id?: string | number | null; details?: string; ip_address?: string }) => ({
+            id: item.id,
+            timestamp: item.timestamp,
+            user: item.username,
+            action: (item.action || 'event').toLowerCase(),
+            resource_type: item.document_id ? 'document' : 'system',
+            resource_id: item.document_id?.toString() || null,
+            details: item.details || '',
+            ip_address: item.ip_address || '',
+            status: 'success',
+          }))
+        );
       } else {
-        setLogs(DEMO_LOGS);
+        setLogs([]);
       }
     } catch {
-      setLogs(DEMO_LOGS);
+      setLogs([]);
     } finally {
       setLoading(false);
     }

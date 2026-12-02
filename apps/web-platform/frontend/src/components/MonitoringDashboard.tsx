@@ -6,7 +6,7 @@ import { Progress } from '@/components/ui/progress';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Activity, RefreshCw, Server, HardDrive, Cpu, MemoryStick, AlertTriangle, CheckCircle, Clock, Zap, FileText, Users, TrendingUp, TrendingDown } from 'lucide-react';
 
-const API_BASE = '/api';
+import { DOKA_API_BASE as API_BASE, dokaApiFetch as apiFetch } from '@/lib/apiClient';
 
 interface SystemHealth {
   status: 'healthy' | 'degraded' | 'down';
@@ -38,19 +38,6 @@ interface StorageMetrics {
   documents_count: number;
 }
 
-function getToken() {
-  return localStorage.getItem('access_token');
-}
-
-async function apiFetch(url: string, options: RequestInit = {}) {
-  const token = getToken();
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    ...((options.headers as Record<string, string>) || {}),
-  };
-  if (token) headers['Authorization'] = `Bearer ${token}`;
-  return fetch(url, { ...options, headers });
-}
 
 function formatBytes(bytes: number) {
   if (bytes === 0) return '0 Bytes';

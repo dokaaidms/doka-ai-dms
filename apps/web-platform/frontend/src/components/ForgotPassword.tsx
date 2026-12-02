@@ -8,6 +8,8 @@ import { Label } from '@/components/ui/label';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { useFieldValidation, validationRules, ValidationMessage, ValidatedInput } from './FormValidation';
 import { success, error } from './Toast';
+import { dokaApiFetch } from '@/lib/apiClient';
+import { getSupabaseApiConfig, isSupabaseConfigured } from '@/lib/supabaseAuth';
 
 type Step = 'request' | 'success';
 
@@ -36,15 +38,27 @@ export default function ForgotPassword() {
     setApiError('');
 
     try {
-      // API call to request password reset
-      const response = await fetch('/api/auth/forgot-password', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email }),
-      });
-
-      if (!response.ok) {
-        throw new Error('Failed to send reset email');
+      if (isSupabaseConfigured()) {
+        const cfg = getSupabaseApiConfig();
+        const response = await fetch(`${cfg.url}/auth/v1/recover`, {
+          method: 'POST',
+          headers: {
+            apikey: cfg.publishableKey,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ email }),
+        });
+        if (!response.ok) {
+          throw new Error('Failed to send Supabase recovery email');
+        }
+      } else {
+        const response = await dokaApiFetch('/api/auth/forgot-password', {
+          method: 'POST',
+          body: JSON.stringify({ email }),
+        });
+        if (!response.ok) {
+          throw new Error('Failed to send reset email');
+        }
       }
 
       setStep('success');

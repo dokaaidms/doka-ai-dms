@@ -28,7 +28,7 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 
-const API_BASE = '/api';
+import { DOKA_API_BASE as API_BASE, dokaApiFetch as apiFetch } from '@/lib/apiClient';
 
 interface Permission {
   id: number;
@@ -86,19 +86,6 @@ const DEMO_ROLES: Role[] = [
   },
 ];
 
-function getToken() {
-  return localStorage.getItem('access_token');
-}
-
-async function apiFetch(url: string, options: RequestInit = {}) {
-  const token = getToken();
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    ...((options.headers as Record<string, string>) || {}),
-  };
-  if (token) headers['Authorization'] = `Bearer ${token}`;
-  return fetch(url, { ...options, headers });
-}
 
 export default function PermissionsPage() {
   const [roles, setRoles] = useState<Role[]>(DEMO_ROLES);

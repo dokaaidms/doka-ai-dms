@@ -5,7 +5,8 @@ import { Progress } from '@/components/ui/progress';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Upload, FileText, X, CheckCircle, AlertCircle, CloudUpload } from 'lucide-react';
 
-const API_BASE = '/api';
+import { DOKA_API_BASE as API_BASE, dokaApiFetch as apiFetch } from '@/lib/apiClient';
+import { getDokaAuthTokenSync } from '@/lib/apiClient';
 
 interface FileWithProgress {
   file: File;
@@ -145,7 +146,7 @@ export default function DocumentUpload({ onUploadComplete }: DocumentUploadProps
     setOverallProgress(0);
     setError('');
 
-    const token = localStorage.getItem('access_token');
+    const token = getDokaAuthTokenSync();
     const pendingFiles = files.filter(f => f.status === 'pending');
     let completedCount = 0;
 

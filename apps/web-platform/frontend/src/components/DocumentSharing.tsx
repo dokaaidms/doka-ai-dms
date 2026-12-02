@@ -7,6 +7,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { success, error } from './Toast';
+import { dokaApiFetch } from '@/lib/apiClient';
 
 interface SharedLink {
   id: string;
@@ -39,7 +40,6 @@ export default function DocumentSharing({ documentId }: DocumentSharingProps) {
   const generateShareLink = async () => {
     setLoading(true);
     try {
-      const token = localStorage.getItem('access_token');
       let expiresAt: Date;
 
       if (newLinkExpiry === 'custom') {
@@ -58,12 +58,8 @@ export default function DocumentSharing({ documentId }: DocumentSharingProps) {
         }
       }
 
-      const response = await fetch('/api/documents/share', {
+      const response = await dokaApiFetch('/api/documents/share', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`,
-        },
         body: JSON.stringify({
           document_id: documentId,
           expires_at: expiresAt.toISOString(),
@@ -103,12 +99,8 @@ export default function DocumentSharing({ documentId }: DocumentSharingProps) {
 
   const revokeLink = async (linkId: string) => {
     try {
-      const token = localStorage.getItem('access_token');
-      const response = await fetch(`/api/documents/share/${linkId}`, {
+      const response = await dokaApiFetch(`/api/documents/share/${linkId}`, {
         method: 'DELETE',
-        headers: {
-          'Authorization': `Bearer ${token}`,
-        },
       });
 
       if (!response.ok) throw new Error('Failed to revoke link');

@@ -2,6 +2,14 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "rewrites": [
     {
+      "source": "/api/(.*)",
+      "destination": "https://doka-ai-dms.logixaflow.workers.dev/api/$1"
+    },
+    {
+      "source": "/health",
+      "destination": "https://doka-ai-dms.logixaflow.workers.dev/health"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }

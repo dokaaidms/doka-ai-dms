@@ -13,7 +13,8 @@ import {
   TrendingUp, Activity, Server, Zap
 } from 'lucide-react';
 
-const API_BASE = '/api';
+import { DOKA_API_BASE as API_BASE, dokaApiFetch as apiFetch } from '@/lib/apiClient';
+import { CLOUD_API_ORIGIN } from '@/lib/cloudDocuments';
 
 const COLORS = ['#2563eb', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#06b6d4', '#84cc16'];
 const STATUS_COLORS: Record<string, string> = {
@@ -63,19 +64,6 @@ interface SystemHealth {
   uptime: number;
 }
 
-function getToken() {
-  return localStorage.getItem('access_token');
-}
-
-async function apiFetch(url: string, options: RequestInit = {}) {
-  const token = getToken();
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    ...((options.headers as Record<string, string>) || {}),
-  };
-  if (token) headers['Authorization'] = `Bearer ${token}`;
-  return fetch(url, { ...options, headers });
-}
 
 function StatusBadge({ status }: { status: string }) {
   const cls = STATUS_COLORS[status] || STATUS_COLORS.unknown;
@@ -165,7 +153,7 @@ export default function AdminDashboard() {
         setRecentDocs(docsData.items || []);
       }
 
-      const healthResp = await fetch('/health');
+      const healthResp = await fetch(`${CLOUD_API_ORIGIN}/health`);
       if (healthResp.ok) {
         setSystemHealth(await healthResp.json());
       }
@@ -565,16 +553,15 @@ function ChatWithPdfPanel() {
   const [chatAvailable, setChatAvailable] = useState<boolean | null>(null);
 
   useEffect(() => {
-    fetch(`${API_BASE}/docs/chat/status`)
+    apiFetch(`${API_BASE}/docs/chat/status`)
       .then((r) => r.json())
-      .then((d) => setChatAvailable(d.chat_available ?? false))
+      .then((d) => setChatAvailable(d.chat_available ?? d.available ?? false))
       .catch(() => setChatAvailable(false));
   }, []);
 
   async function ask() {
     if (!question.trim()) return;
-    const ids = docIds.split(",").map((s) => parseInt(s.trim(), 10)).filter((n) => !isNaN(n));
-    if (!ids.length) return;
+    const ids = docIds.split(",").map((s) => s.trim()).filter(Boolean);
     const q = question;
     setMessages((m) => [...m, { role: "user", text: q }]);
     setQuestion("");
@@ -680,4 +667,4 @@ function ChatWithPdfPanel() {
       </CardContent>
     </Card>
   );
-}
+}

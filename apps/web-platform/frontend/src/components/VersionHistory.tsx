@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { success, error } from './Toast';
+import { dokaApiFetch } from '@/lib/apiClient';
 
 export interface DocumentVersion {
   id: string;
@@ -31,12 +32,7 @@ export default function VersionHistory({ documentId, documentName }: VersionHist
 
     const loadVersions = async () => {
       try {
-        const token = localStorage.getItem('access_token');
-        const response = await fetch(`/api/documents/${documentId}/versions`, {
-          headers: {
-            'Authorization': `Bearer ${token}`,
-          },
-        });
+        const response = await dokaApiFetch(`/api/documents/${documentId}/versions`);
 
         if (!response.ok) throw new Error('Failed to load versions');
 
@@ -51,12 +47,12 @@ export default function VersionHistory({ documentId, documentName }: VersionHist
               uploadedBy: String(row.uploaded_by ?? row.uploadedBy ?? "You"),
               uploadedAt: new Date(String(row.created_at ?? row.uploadedAt ?? Date.now())),
               changes: String(row.changes ?? "Saved document version"),
-              isCurrent: false,
+              isCurrent: index === 0,
             }))
           : [];
         if (active) setVersions(mapped);
       } catch {
-        if (active) setVersions(generateMockVersions());
+        if (active) setVersions([]);
       }
     };
 
@@ -69,12 +65,8 @@ export default function VersionHistory({ documentId, documentName }: VersionHist
   const handleRestoreVersion = async (versionId: string) => {
     setLoading(true);
     try {
-      const token = localStorage.getItem('access_token');
-      const response = await fetch(`/api/documents/${documentId}/versions/${versionId}/restore`, {
+      const response = await dokaApiFetch(`/api/documents/${documentId}/versions/${versionId}/restore`, {
         method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${token}`,
-        },
       });
 
       if (!response.ok) throw new Error('Failed to restore version');
@@ -95,12 +87,7 @@ export default function VersionHistory({ documentId, documentName }: VersionHist
 
   const handleDownloadVersion = async (versionId: string, fileName: string) => {
     try {
-      const token = localStorage.getItem('access_token');
-      const response = await fetch(`/api/documents/${documentId}/versions/${versionId}/download`, {
-        headers: {
-          'Authorization': `Bearer ${token}`,
-        },
-      });
+      const response = await dokaApiFetch(`/api/documents/${documentId}/versions/${versionId}/download`);
 
       if (!response.ok) throw new Error('Failed to download version');
 
@@ -242,40 +229,4 @@ export default function VersionHistory({ documentId, documentName }: VersionHist
       </CardContent>
     </Card>
   );
-}
-
-function generateMockVersions(): DocumentVersion[] {
-  const now = new Date();
-  return [
-    {
-      id: '1',
-      version: 3,
-      fileName: 'contract_2024_v3.pdf',
-      fileSize: 2.5 * 1024 * 1024,
-      uploadedBy: 'John Doe',
-      uploadedAt: now,
-      changes: 'Updated terms and conditions section',
-      isCurrent: true,
-    },
-    {
-      id: '2',
-      version: 2,
-      fileName: 'contract_2024_v2.pdf',
-      fileSize: 2.3 * 1024 * 1024,
-      uploadedBy: 'Jane Smith',
-      uploadedAt: new Date(now.getTime() - 1000 * 60 * 60 * 24 * 3),
-      changes: 'Added signature blocks and revised payment terms',
-      isCurrent: false,
-    },
-    {
-      id: '3',
-      version: 1,
-      fileName: 'contract_2024_v1.pdf',
-      fileSize: 2.1 * 1024 * 1024,
-      uploadedBy: 'Bob Johnson',
-      uploadedAt: new Date(now.getTime() - 1000 * 60 * 60 * 24 * 7),
-      changes: 'Initial draft created',
-      isCurrent: false,
-    },
-  ];
 }

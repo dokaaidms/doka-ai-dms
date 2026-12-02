@@ -19,6 +19,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
+import { dokaApiFetch } from '@/lib/apiClient';
 
 export interface OCRBoundingBox {
   text: string;
@@ -64,36 +65,24 @@ export default function DocumentPreview({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [extractingReceipt, setExtractingReceipt] = useState(false);
+  const [extractError, setExtractError] = useState<string | null>(null);
   const [receiptData, setReceiptData] = useState<ReceiptData | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
   const handleExtractReceipt = async () => {
     setExtractingReceipt(true);
+    setExtractError(null);
     try {
-      const res = await fetch(`/api/documents/${documentId}/extract-receipt`, {
+      const res = await dokaApiFetch(`/api/documents/${documentId}/extract-receipt`, {
         method: 'POST',
       });
-      if (res.ok) {
-        const data = await res.json();
-        setReceiptData(data.extracted_data);
-      } else {
-        // Fallback demo parsing if offline
-        setReceiptData({
-          vendor: "Sample Merchant",
-          total_amount: 12500,
-          currency: "MMK",
-          category: "Retail & Groceries",
-          confidence: 0.95,
-        });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data?.detail || `Receipt extraction failed (HTTP ${res.status})`);
       }
-    } catch {
-      setReceiptData({
-        vendor: "Extracted Merchant",
-        total_amount: 8500,
-        currency: "MMK",
-        category: "Office Supplies",
-        confidence: 0.85,
-      });
+      setReceiptData(data.extracted_data);
+    } catch (err) {
+      setExtractError(err instanceof Error ? err.message : 'Unable to extract receipt metadata.');
     } finally {
       setExtractingReceipt(false);
     }
@@ -330,7 +319,15 @@ export default function DocumentPreview({
           </div>
         </div>
 
-        {/* Receipt Extraction Financial Banner */}
+        {/* Receipt Extraction Error / Financial Banner */}
+        {extractError && (
+          <div className="bg-rose-500/10 border-b border-rose-500/30 px-4 py-2 flex items-center justify-between text-xs text-rose-300" role="alert">
+            <span>{extractError}</span>
+            <Button variant="ghost" size="sm" className="h-6 text-xs text-rose-300" onClick={() => setExtractError(null)}>
+              Dismiss
+            </Button>
+          </div>
+        )}
         {receiptData && (
           <div className="bg-cyan-500/10 border-b border-cyan-500/30 px-4 py-2 flex items-center justify-between text-xs">
             <div className="flex items-center gap-4">

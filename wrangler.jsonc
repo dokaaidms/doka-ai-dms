@@ -29,8 +29,12 @@
     "TELEGRAM_TOPIC_ID": "8",
     "TELEGRAM_ENABLED": "true",
     "DOKA_STORAGE_MAX_OBJECT_BYTES": "52428800",
+    "GEMINI_MODEL": "gemini-2.5-flash",
+    "CLOUDFLARE_AI_MODEL": "@cf/meta/llama-3.1-8b-instruct",
+    "GROQ_MODEL": "qwen/qwen3.8-27b",
+    "OPENROUTER_MODELS": "nvidia/nemotron-3-ultra-550b-a55b:free,nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free,google/gemma-4-31b-it:free,nvidia/nemotron-3.5-super-vl:free",
     // Keep the active production deployment host and stable aliases explicitly allowlisted.
-    "DOKA_CORS_ORIGINS": "https://doka-ai-dms.vercel.app,https://enterprise-ai-dms.vercel.app,https://enterprise-ai-dms-logixaflow-9859.vercel.app,https://enterprise-ai-dms-git-main-logixaflow-9859.vercel.app,https://enterprise-ai-dkwhizd7q-logixaflow-9859.vercel.app",
+    "DOKA_CORS_ORIGINS": "https://doka-dms.vercel.app,https://doka-ai-dms.vercel.app,https://enterprise-ai-dms.vercel.app,https://enterprise-ai-dms-logixaflow-9859.vercel.app,https://enterprise-ai-dms-git-main-logixaflow-9859.vercel.app,https://enterprise-ai-dkwhizd7q-logixaflow-9859.vercel.app",
   },
   "previews": {}
 }

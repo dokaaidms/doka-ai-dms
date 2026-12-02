@@ -7,6 +7,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Badge } from '@/components/ui/badge';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Alert, AlertDescription } from '@/components/ui/alert';
+import { dokaApiFetch } from '@/lib/apiClient';
 
 export interface AuditLog {
   id: string;
@@ -71,27 +72,21 @@ export default function AuditTrailViewer({ documentId, userId }: AuditTrailViewe
   const loadAuditLogs = async () => {
     setLoading(true);
     try {
-      const token = localStorage.getItem('access_token');
       const params = new URLSearchParams();
       if (documentId) params.append('document_id', documentId);
       if (userId) params.append('user_id', userId);
 
-      const response = await fetch(`/api/audit-trail?${params}`, {
-        headers: {
-          'Authorization': `Bearer ${token}`,
-        },
-      });
+      const response = await dokaApiFetch(`/api/audit-trail?${params}`);
 
       if (!response.ok) throw new Error('Failed to load audit logs');
 
       const data = await response.json();
-      setLogs(data);
-      setFilteredLogs(data);
+      const rows = Array.isArray(data) ? data : [];
+      setLogs(rows);
+      setFilteredLogs(rows);
     } catch {
-      // Use mock data for demo
-      const mockLogs = generateMockAuditLogs();
-      setLogs(mockLogs);
-      setFilteredLogs(mockLogs);
+      setLogs([]);
+      setFilteredLogs([]);
     } finally {
       setLoading(false);
     }
@@ -385,122 +380,4 @@ export default function AuditTrailViewer({ documentId, userId }: AuditTrailViewe
       </CardContent>
     </Card>
   );
-}
-
-function generateMockAuditLogs(): AuditLog[] {
-  const now = new Date();
-  return [
-    {
-      id: '1',
-      timestamp: new Date(now.getTime() - 1000 * 60 * 5),
-      userId: '1',
-      username: 'John Doe',
-      action: 'upload',
-      entityType: 'document',
-      entityId: 'doc-1',
-      entityName: 'invoice_001.pdf',
-      details: 'Uploaded new document via drag and drop',
-      ipAddress: '192.168.1.100',
-      userAgent: 'Mozilla/5.0',
-      severity: 'info',
-    },
-    {
-      id: '2',
-      timestamp: new Date(now.getTime() - 1000 * 60 * 15),
-      userId: '2',
-      username: 'Jane Smith',
-      action: 'download',
-      entityType: 'document',
-      entityId: 'doc-2',
-      entityName: 'contract_2024.pdf',
-      details: 'Downloaded document for review',
-      ipAddress: '192.168.1.101',
-      userAgent: 'Mozilla/5.0',
-      severity: 'info',
-    },
-    {
-      id: '3',
-      timestamp: new Date(now.getTime() - 1000 * 60 * 30),
-      userId: '1',
-      username: 'John Doe',
-      action: 'share',
-      entityType: 'document',
-      entityId: 'doc-1',
-      entityName: 'invoice_001.pdf',
-      details: 'Generated share link with 24h expiration',
-      ipAddress: '192.168.1.100',
-      userAgent: 'Mozilla/5.0',
-      severity: 'warning',
-    },
-    {
-      id: '4',
-      timestamp: new Date(now.getTime() - 1000 * 60 * 45),
-      userId: '3',
-      username: 'Bob Johnson',
-      action: 'login',
-      entityType: 'security',
-      entityId: 'user-3',
-      entityName: 'Bob Johnson',
-      details: 'User logged in successfully',
-      ipAddress: '192.168.1.102',
-      userAgent: 'Mozilla/5.0',
-      severity: 'info',
-    },
-    {
-      id: '5',
-      timestamp: new Date(now.getTime() - 1000 * 60 * 60),
-      userId: 'system',
-      username: 'System',
-      action: 'delete',
-      entityType: 'document',
-      entityId: 'doc-3',
-      entityName: 'old_document.pdf',
-      details: 'Auto-deleted expired document',
-      ipAddress: '127.0.0.1',
-      userAgent: 'System',
-      severity: 'warning',
-    },
-    {
-      id: '6',
-      timestamp: new Date(now.getTime() - 1000 * 60 * 60 * 2),
-      userId: '4',
-      username: 'Alice Williams',
-      action: 'update',
-      entityType: 'document',
-      entityId: 'doc-4',
-      entityName: 'meeting_notes.docx',
-      details: 'Updated document content',
-      ipAddress: '192.168.1.103',
-      userAgent: 'Mozilla/5.0',
-      severity: 'info',
-    },
-    {
-      id: '7',
-      timestamp: new Date(now.getTime() - 1000 * 60 * 60 * 3),
-      userId: 'system',
-      username: 'System',
-      action: 'backup',
-      entityType: 'system',
-      entityId: 'backup-1',
-      entityName: 'Daily Backup',
-      details: 'Completed daily backup of all documents',
-      ipAddress: '127.0.0.1',
-      userAgent: 'System',
-      severity: 'info',
-    },
-    {
-      id: '8',
-      timestamp: new Date(now.getTime() - 1000 * 60 * 60 * 5),
-      userId: '1',
-      username: 'John Doe',
-      action: 'login',
-      entityType: 'security',
-      entityId: 'user-1',
-      entityName: 'John Doe',
-      details: 'Failed login attempt - invalid password',
-      ipAddress: '192.168.1.100',
-      userAgent: 'Mozilla/5.0',
-      severity: 'error',
-    },
-  ];
 }

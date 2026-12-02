@@ -7,7 +7,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 
 import { Shield, Key, Copy, CheckCircle, AlertCircle, Smartphone } from 'lucide-react';
 
-const API_BASE = '/api';
+import { DOKA_API_BASE as API_BASE, dokaApiFetch as apiFetch } from '@/lib/apiClient';
 
 interface TwoFactorSetup {
   qr_code_url: string;
@@ -20,19 +20,6 @@ interface TwoFactorStatus {
   verified: boolean;
 }
 
-function getToken() {
-  return localStorage.getItem('access_token');
-}
-
-async function apiFetch(url: string, options: RequestInit = {}) {
-  const token = getToken();
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    ...((options.headers as Record<string, string>) || {}),
-  };
-  if (token) headers['Authorization'] = `Bearer ${token}`;
-  return fetch(url, { ...options, headers });
-}
 
 export default function TwoFactorAuth() {
   const [status, setStatus] = useState<TwoFactorStatus | null>(null);

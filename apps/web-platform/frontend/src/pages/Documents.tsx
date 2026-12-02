@@ -9,7 +9,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Search, Eye, Trash2, RefreshCw } from 'lucide-react';
 import { useNavigate } from 'react-router';
 
-const API_BASE = '/api';
+import { DOKA_API_BASE as API_BASE, dokaApiFetch as apiFetch } from '@/lib/apiClient';
 
 interface Document {
   id: number;
@@ -30,19 +30,6 @@ interface DocumentsResponse {
   page_size: number;
 }
 
-function getToken() {
-  return localStorage.getItem('access_token');
-}
-
-async function apiFetch(url: string, options: RequestInit = {}) {
-  const token = getToken();
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    ...((options.headers as Record<string, string>) || {}),
-  };
-  if (token) headers['Authorization'] = `Bearer ${token}`;
-  return fetch(url, { ...options, headers });
-}
 
 function StatusBadge({ status }: { status: string }) {
   const statusColors: Record<string, string> = {

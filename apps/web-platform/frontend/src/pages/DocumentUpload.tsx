@@ -6,7 +6,8 @@ import { Progress } from '@/components/ui/progress';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Upload, X, CheckCircle, AlertCircle, FileText } from 'lucide-react';
 
-const API_BASE = '/api';
+import { DOKA_API_BASE as API_BASE, dokaApiFetch as apiFetch } from '@/lib/apiClient';
+import { getDokaAuthTokenSync } from '@/lib/apiClient';
 
 interface UploadFile {
   file: File;
@@ -16,7 +17,7 @@ interface UploadFile {
 }
 
 function getToken() {
-  return localStorage.getItem('access_token');
+  return getDokaAuthTokenSync();
 }
 
 export default function DocumentUpload() {

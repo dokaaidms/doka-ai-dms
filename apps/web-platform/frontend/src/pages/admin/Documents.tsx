@@ -43,7 +43,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import DocumentUpload from '@/components/DocumentUpload';
 import AdvancedSearch, { type SearchFilters } from '@/components/AdvancedSearch';
 
-const API_BASE = '/api';
+import { DOKA_API_BASE as API_BASE, dokaApiFetch as apiFetch } from '@/lib/apiClient';
 
 interface Document {
   id: number;
@@ -81,19 +81,6 @@ const STATUS_COLORS: Record<string, string> = {
 const STATUSES = ['all', 'pending', 'processing', 'completed', 'approved', 'rejected', 'review', 'duplicate'];
 const CATEGORIES = ['all', 'Invoice', 'Bill of Lading', 'NRC', 'FDA', 'Customs', 'Contract', 'Receipt', 'Purchase Order', 'Shipping Label', 'Other'];
 
-function getToken() {
-  return localStorage.getItem('access_token');
-}
-
-async function apiFetch(url: string, options: RequestInit = {}) {
-  const token = getToken();
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    ...((options.headers as Record<string, string>) || {}),
-  };
-  if (token) headers['Authorization'] = `Bearer ${token}`;
-  return fetch(url, { ...options, headers });
-}
 
 function formatDate(iso: string | null) {
   if (!iso) return '-';

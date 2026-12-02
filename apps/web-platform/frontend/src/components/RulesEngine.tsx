@@ -28,7 +28,7 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 
-const API_BASE = '/api';
+import { DOKA_API_BASE as API_BASE, dokaApiFetch as apiFetch } from '@/lib/apiClient';
 
 interface RuleCondition {
   field: string;
@@ -135,19 +135,6 @@ const DEFAULT_RULES: Rule[] = [
   },
 ];
 
-function getToken() {
-  return localStorage.getItem('access_token');
-}
-
-async function apiFetch(url: string, options: RequestInit = {}) {
-  const token = getToken();
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    ...((options.headers as Record<string, string>) || {}),
-  };
-  if (token) headers['Authorization'] = `Bearer ${token}`;
-  return fetch(url, { ...options, headers });
-}
 
 export default function RulesEngine() {
   const [rules, setRules] = useState<Rule[]>(DEFAULT_RULES);
