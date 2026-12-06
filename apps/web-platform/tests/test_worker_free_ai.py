@@ -34,6 +34,10 @@ def test_worker_exposes_authenticated_free_ai_and_collab_routes():
         '@app.get("/api/integrations/google-drive/status")',
         '@app.get("/api/integrations/google-drive/authorize")',
         '@app.get("/api/integrations/google-drive/callback"',
+        '@app.get("/api/brain-soul/context")',
+        '@app.post("/api/brain-soul/context"',
+        "def _is_doka_teach_command(",
+        "async def _load_doka_brain_prefix(",
     ):
         assert marker in WORKER_SOURCE
 

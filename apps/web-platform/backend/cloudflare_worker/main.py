@@ -1745,6 +1745,13 @@ class DocChatRequest(BaseModel):
     context_text: str | None = Field(default=None, max_length=12000)
 
 
+class BrainTeachContextRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=4000)
+    mode: str = Field(default="auto", pattern=r"^(auto|rule|note)$")
+    key: str | None = Field(default=None, max_length=120)
+    title: str | None = Field(default=None, max_length=200)
+
+
 class ReceiptExtractRequest(BaseModel):
     receipt_text: str | None = Field(default=None, max_length=12000)
 
@@ -1785,6 +1792,134 @@ async def _ensure_d1_collaboration_tables(db: D1Database) -> None:
     )
 
 
+async def _ensure_d1_brain_tables(db: D1Database) -> None:
+    await db.execute(
+        "CREATE TABLE IF NOT EXISTS doka_brain_soul_context ("
+        "id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, context_key TEXT NOT NULL, "
+        "context_value TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL)"
+    )
+    await db.execute(
+        "CREATE TABLE IF NOT EXISTS doka_brain_notes ("
+        "id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, title TEXT NOT NULL, "
+        "content TEXT NOT NULL, created_at TEXT NOT NULL)"
+    )
+
+
+def _is_doka_teach_command(text: str) -> bool:
+    return bool(re.match(r"^(?:/teach|remember(?:\s+that)?|မှတ်ထားပါ|မှတ်ထား)\s*[:：\-]?\s*", (text or "").strip(), re.IGNORECASE))
+
+
+def _parse_doka_teach(text: str, mode: str = "auto", key: str | None = None, title: str | None = None) -> dict[str, str]:
+    cleaned = re.sub(
+        r"^(?:/teach|remember(?:\s+that)?|မှတ်ထားပါ|မှတ်ထား)\s*[:：\-]?\s*",
+        "",
+        (text or "").strip(),
+        count=1,
+        flags=re.IGNORECASE,
+    ).strip() or (text or "").strip()
+    explicit_key = (key or "").strip()
+    if mode == "note":
+        return {"target": "note", "title": (title or "").strip() or cleaned.splitlines()[0][:100], "content": cleaned}
+    kv_match = re.match(r"^([A-Za-z0-9_.\- ]{2,40})\s*(?:=|:)\s*(.+)$", cleaned)
+    if explicit_key or mode == "rule" or kv_match:
+        raw_k = explicit_key or (kv_match.group(1).strip() if kv_match else cleaned[:40])
+        val = (kv_match.group(2).strip() if (kv_match and not explicit_key) else cleaned)
+        slug = re.sub(r"[^a-z0-9]+", "_", raw_k.lower()).strip("_") or "user_rule"
+        return {"target": "rule", "key": slug[:120], "value": val[:4000]}
+    lowered = cleaned.lower()
+    if lowered.startswith(("always ", "never ", "prefer ", "respond ", "use ")) or "အမြဲ" in cleaned:
+        return {"target": "rule", "key": f"taught_{uuid4().hex[:6]}", "value": cleaned[:4000]}
+    return {"target": "note", "title": (title or "").strip() or cleaned.splitlines()[0][:100], "content": cleaned}
+
+
+async def _teach_doka_brain(
+    request: Request,
+    user_id: str,
+    *,
+    text: str,
+    mode: str = "auto",
+    key: str | None = None,
+    title: str | None = None,
+) -> dict:
+    db = D1Database.from_request(request)
+    await _ensure_d1_brain_tables(db)
+    parsed = _parse_doka_teach(text, mode=mode, key=key, title=title)
+    now_iso = datetime.now(timezone.utc).isoformat()
+    if parsed["target"] == "rule":
+        existing = await db.all(
+            "SELECT id FROM doka_brain_soul_context WHERE owner_id = ? AND context_key = ? LIMIT 1",
+            (user_id, parsed["key"]),
+        )
+        if existing:
+            await db.execute(
+                "UPDATE doka_brain_soul_context SET context_value = ?, updated_at = ? WHERE id = ?",
+                (parsed["value"], now_iso, existing[0]["id"]),
+            )
+            row_id = existing[0]["id"]
+        else:
+            row_id = f"soul_{uuid4().hex[:12]}"
+            await db.execute(
+                "INSERT INTO doka_brain_soul_context (id, owner_id, context_key, context_value, description, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+                (row_id, user_id, parsed["key"], parsed["value"], "Taught via Smart Ingest Chat", now_iso),
+            )
+        return {
+            "saved_as": "rule",
+            "id": row_id,
+            "key": parsed["key"],
+            "value": parsed["value"],
+            "message": f"Saved permanent Doka Brain rule '{parsed['key']}': {parsed['value']}",
+        }
+
+    note_id = f"dnote_{uuid4().hex[:12]}"
+    await db.execute(
+        "INSERT INTO doka_brain_notes (id, owner_id, title, content, created_at) VALUES (?, ?, ?, ?, ?)",
+        (note_id, user_id, parsed["title"][:200], parsed["content"][:4000], now_iso),
+    )
+    return {
+        "saved_as": "note",
+        "id": note_id,
+        "title": parsed["title"],
+        "message": f"Saved permanent Doka Brain memory '{parsed['title']}'.",
+    }
+
+
+async def _load_doka_brain_prefix(request: Request, user_id: str, question: str) -> str:
+    try:
+        db = D1Database.from_request(request)
+    except Exception:
+        return ""
+    try:
+        await _ensure_d1_brain_tables(db)
+        rules = await db.all(
+            "SELECT context_key, context_value FROM doka_brain_soul_context WHERE owner_id = ? ORDER BY updated_at DESC LIMIT 8",
+            (user_id,),
+        )
+        notes = await db.all(
+            "SELECT id, title, content FROM doka_brain_notes WHERE owner_id = ? ORDER BY created_at DESC LIMIT 12",
+            (user_id,),
+        )
+    except Exception:
+        return ""
+
+    parts: list[str] = []
+    if rules:
+        parts.append("=== DOKA BRAIN SOUL RULES ===")
+        for r in rules:
+            parts.append(f"- {r.get('context_key')}: {str(r.get('context_value') or '')[:240]}")
+    if notes:
+        q_terms = [t for t in (question or "").lower().split() if len(t) >= 2][:6]
+        matched = []
+        for n in notes:
+            blob = f"{n.get('title', '')} {n.get('content', '')}".lower()
+            score = sum(1 for t in q_terms if t in blob) if q_terms else 1
+            matched.append((score, n))
+        matched.sort(key=lambda pair: pair[0], reverse=True)
+        parts.append("=== SAVED BRAIN MEMORIES ===")
+        for _, n in matched[:4]:
+            parts.append(f"- [{n.get('id')}] {n.get('title')}: {str(n.get('content') or '')[:300]}")
+    return ("\n".join(parts))[:1200]
+
+
 async def _get_owned_doc(request: Request, document_id: str, user_id: str) -> dict:
     base = _base(request)
     token = _token_from_request(request)
@@ -1822,8 +1957,62 @@ async def docs_chat_status(request: Request, user_id: str = Depends(require_user
     }
 
 
+@app.get("/api/brain-soul/context")
+async def get_brain_soul_context(request: Request, user_id: str = Depends(require_user)):
+    db = D1Database.from_request(request)
+    await _ensure_d1_brain_tables(db)
+    rules = await db.all(
+        "SELECT id, context_key, context_value, description, updated_at FROM doka_brain_soul_context WHERE owner_id = ? ORDER BY updated_at DESC LIMIT 20",
+        (user_id,),
+    )
+    notes = await db.all(
+        "SELECT id, title, content, created_at FROM doka_brain_notes WHERE owner_id = ? ORDER BY created_at DESC LIMIT 20",
+        (user_id,),
+    )
+    return {
+        "rules": [
+            {
+                "id": r.get("id"),
+                "key": r.get("context_key"),
+                "value": r.get("context_value"),
+                "description": r.get("description"),
+                "updated_at": r.get("updated_at"),
+            }
+            for r in rules
+        ],
+        "notes": notes,
+        "total": len(rules) + len(notes),
+    }
+
+
+@app.post("/api/brain-soul/context", status_code=201)
+async def upsert_brain_soul_context(
+    request: Request,
+    payload: BrainTeachContextRequest,
+    user_id: str = Depends(require_user),
+):
+    return await _teach_doka_brain(
+        request,
+        user_id,
+        text=payload.text,
+        mode=payload.mode,
+        key=payload.key,
+        title=payload.title,
+    )
+
+
 @app.post("/api/docs/chat")
 async def docs_chat(request: Request, payload: DocChatRequest, user_id: str = Depends(require_user)):
+    if _is_doka_teach_command(payload.question):
+        taught = await _teach_doka_brain(request, user_id, text=payload.question)
+        return {
+            "answer": taught["message"],
+            "sources": [],
+            "provider": "brain-teach",
+            "method": "brain-teach",
+            "taught": taught,
+        }
+
     base = _base(request)
     token = _token_from_request(request)
     query = (
@@ -1836,9 +2025,20 @@ async def docs_chat(request: Request, payload: DocChatRequest, user_id: str = De
         headers={**_supabase_headers(request, token), "Accept": "application/json"},
     )
     docs = rows if status < 300 and isinstance(rows, list) else []
+    q_terms = [t for t in payload.question.lower().split() if len(t) >= 2][:8]
     if payload.document_ids:
         wanted = set(payload.document_ids)
-        docs = [d for d in docs if str(d.get("id")) in wanted] or docs[:10]
+        docs = [d for d in docs if str(d.get("id")) in wanted] or docs[:12]
+    elif q_terms:
+        docs = sorted(
+            docs,
+            key=lambda d: sum(
+                1
+                for t in q_terms
+                if t in f"{d.get('filename', '')} {d.get('folder_path', '')} {json.dumps(d.get('metadata') or {})}".lower()
+            ),
+            reverse=True,
+        )[:12]
     else:
         docs = docs[:12]
 
@@ -1853,12 +2053,14 @@ async def docs_chat(request: Request, payload: DocChatRequest, user_id: str = De
         doc_lines.append(summary)
         sources.append({"id": d.get("id"), "filename": d.get("filename"), "folder_path": d.get("folder_path", "/")})
 
+    brain_prefix = await _load_doka_brain_prefix(request, user_id, payload.question)
     extra_ctx = f"\nUser-supplied text/excerpt:\n{payload.context_text.strip()}" if payload.context_text else ""
     docs_block = "\n".join(doc_lines) if doc_lines else "No stored cloud documents matched yet."
     system_prompt = (
-        "You are Doka AI DMS assistant. Answer clearly in the user's language (English or Burmese) "
-        "based ONLY on the cloud document metadata/context provided. Cite matching filenames clearly. "
-        "If the context does not contain a specific detail, state honestly what is present and what is missing."
+        (brain_prefix + "\n\n" if brain_prefix else "")
+        + "You are Doka AI DMS assistant. Answer clearly in the user's language (English or Burmese) "
+        + "using active Brain Soul rules, saved Brain memories, and the supplied cloud documents. Cite matching filenames clearly. "
+        + "If the context does not contain a specific detail, state honestly what is present and what is missing."
     )
     user_prompt = f"Cloud Documents:\n{docs_block}{extra_ctx}\n\nQuestion: {payload.question.strip()}"
     try:
@@ -1870,7 +2072,13 @@ async def docs_chat(request: Request, payload: DocChatRequest, user_id: str = De
         )
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
-    return {"answer": answer, "sources": sources, "provider": provider, "method": "free-ai-worker"}
+    return {
+        "answer": answer,
+        "sources": sources,
+        "provider": provider,
+        "method": "free-ai-worker",
+        "brain_active": bool(brain_prefix),
+    }
 
 
 @app.post("/api/documents/{document_id}/extract-receipt")

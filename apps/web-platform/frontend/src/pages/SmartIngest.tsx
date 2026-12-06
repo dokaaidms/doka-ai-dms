@@ -83,19 +83,64 @@ export default function SmartIngest() {
   const [extractingReceipt, setExtractingReceipt] = useState(false);
   const [receiptError, setReceiptError] = useState<string | null>(null);
 
-  // Multi-Doc Chat State
+  // Multi-Doc Chat & Brain Teaching State
   const [chatQuestion, setChatQuestion] = useState('');
   const [askingChat, setAskingChat] = useState(false);
   const [chatError, setChatError] = useState<string | null>(null);
   const [chatProvider, setChatProvider] = useState<string | null>(null);
   const [chatAnswer, setChatAnswer] = useState<string | null>(null);
   const [chatCitations, setChatCitations] = useState<CitationItem[]>([]);
+  const [teachRuleText, setTeachRuleText] = useState('');
+  const [teachingBrain, setTeachingBrain] = useState(false);
+  const [teachNotice, setTeachNotice] = useState<string | null>(null);
+  const [brainEntryCount, setBrainEntryCount] = useState<number | null>(null);
 
   useEffect(() => {
+    let active = true;
     listCloudDocuments()
-      .then((res) => setCloudDocs(Array.isArray(res?.documents) ? res.documents : []))
-      .catch(() => setCloudDocs([]));
+      .then((res) => {
+        if (active) setCloudDocs(Array.isArray(res?.documents) ? res.documents : []);
+      })
+      .catch(() => {
+        if (active) setCloudDocs([]);
+      });
+    dokaApiFetch('/api/brain-soul/context')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (active && data && typeof data.total === 'number') {
+          setBrainEntryCount(data.total);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
   }, []);
+
+  const handleTeachBrain = async (rawText: string) => {
+    const clean = rawText.trim();
+    if (!clean) return;
+    setTeachingBrain(true);
+    setChatError(null);
+    setTeachNotice(null);
+    try {
+      const res = await dokaApiFetch('/api/brain-soul/context', {
+        method: 'POST',
+        body: JSON.stringify({ text: clean }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data?.detail || `Failed to save Brain instruction (HTTP ${res.status})`);
+      }
+      setTeachNotice(String(data.message || 'Saved permanent Doka Brain instruction.'));
+      setTeachRuleText('');
+      setBrainEntryCount((prev) => (prev === null ? 1 : prev + 1));
+    } catch (err) {
+      setChatError(err instanceof Error ? err.message : 'Unable to teach Doka Brain.');
+    } finally {
+      setTeachingBrain(false);
+    }
+  };
 
   // PII Redaction State
   const [rawText, setRawText] = useState(
@@ -348,7 +393,7 @@ export default function SmartIngest() {
                   <Input
                     value={chatQuestion}
                     onChange={(e) => setChatQuestion(e.target.value)}
-                    placeholder="e.g. What were the key freight turnaround changes in Q3?"
+                    placeholder="Ask across docs or type /teach key = rule..."
                     className="bg-slate-950 border-slate-800 text-xs text-slate-200 focus-visible:ring-cyan-500"
                   />
                   <Button type="submit" size="sm" disabled={askingChat || !chatQuestion.trim()} className="bg-cyan-600 hover:bg-cyan-500 text-white text-xs">
@@ -356,6 +401,38 @@ export default function SmartIngest() {
                     {askingChat ? 'Querying…' : 'Query'}
                   </Button>
                 </form>
+
+                <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-3 space-y-2">
+                  <div className="flex items-center justify-between text-[11px] text-slate-300">
+                    <span className="font-medium">Teach Doka Brain (Permanent Rule or Fact · 0 AI Quota)</span>
+                    {brainEntryCount !== null && (
+                      <Badge variant="outline" className="text-[10px] border-emerald-500/30 text-emerald-300">
+                        {brainEntryCount} Brain Rules/Notes
+                      </Badge>
+                    )}
+                  </div>
+                  <div className="flex gap-2">
+                    <Input
+                      value={teachRuleText}
+                      onChange={(e) => setTeachRuleText(e.target.value)}
+                      placeholder="e.g. reply_style = Burmese summary + exact currency figures"
+                      className="bg-slate-950 border-slate-800 text-xs text-slate-200 h-8"
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void handleTeachBrain(teachRuleText)}
+                      disabled={teachingBrain || !teachRuleText.trim()}
+                      className="h-8 border-emerald-500/30 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20 text-xs shrink-0"
+                    >
+                      {teachingBrain ? 'Saving…' : 'Teach Brain'}
+                    </Button>
+                  </div>
+                  {teachNotice && (
+                    <p className="text-xs text-emerald-300" role="status">{teachNotice}</p>
+                  )}
+                </div>
 
                 {chatError && (
                   <div className="flex items-center gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-300" role="alert">
