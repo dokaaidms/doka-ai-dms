@@ -607,3 +607,30 @@ export async function restoreCloudDocumentVersion(documentId: string, versionId:
     { method: 'POST' },
   );
 }
+
+export interface CloudGoogleDriveStatus {
+  oauth_client_configured: boolean;
+  refresh_token_configured: boolean;
+  folder_id_configured?: boolean;
+  redirect_uri?: string | null;
+  token_health?: {
+    configured: boolean;
+    valid: boolean;
+    error?: string | null;
+  };
+}
+
+export async function getGoogleDriveOAuthStatus(verify = true) {
+  return request<CloudGoogleDriveStatus>(
+    `/integrations/google-drive/status${verify ? '?verify=true' : ''}`,
+  );
+}
+
+export async function getGoogleDriveAuthorizeUrl(force = true) {
+  return request<{
+    status?: string;
+    message?: string;
+    authorization_url?: string;
+    redirect_uri?: string;
+  }>(`/integrations/google-drive/authorize${force ? '?force=true' : ''}`);
+}

@@ -1,3 +1,4 @@
+import { useCallback, useEffect, useState } from 'react';
 import {
   Cloud,
   Github,
@@ -7,9 +8,17 @@ import {
   HardDrive,
   Database,
   Lock,
+  RefreshCw,
+  ExternalLink,
+  AlertTriangle,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Card } from '@/components/ui/card';
+import {
+  getGoogleDriveAuthorizeUrl,
+  getGoogleDriveOAuthStatus,
+  type CloudGoogleDriveStatus,
+} from '@/lib/cloudDocuments';
 
 const services = [
   {
@@ -63,6 +72,67 @@ const services = [
 ];
 
 export default function IntegrationsPage() {
+  const [driveStatus, setDriveStatus] = useState<CloudGoogleDriveStatus | null>(null);
+  const [driveLoading, setDriveLoading] = useState(true);
+  const [driveBusy, setDriveBusy] = useState(false);
+  const [driveError, setDriveError] = useState<string | null>(null);
+
+  const loadDriveStatus = useCallback(async () => {
+    setDriveLoading(true);
+    setDriveError(null);
+    try {
+      const status = await getGoogleDriveOAuthStatus(true);
+      setDriveStatus(status);
+    } catch (err) {
+      setDriveError(err instanceof Error ? err.message : 'Unable to verify Google Drive OAuth status.');
+    } finally {
+      setDriveLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    getGoogleDriveOAuthStatus(true)
+      .then((status) => {
+        if (active) {
+          setDriveStatus(status);
+          setDriveError(null);
+        }
+      })
+      .catch((err) => {
+        if (active) {
+          setDriveError(err instanceof Error ? err.message : 'Unable to verify Google Drive OAuth status.');
+        }
+      })
+      .finally(() => {
+        if (active) setDriveLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleReconnectDrive = async () => {
+    setDriveBusy(true);
+    setDriveError(null);
+    try {
+      const result = await getGoogleDriveAuthorizeUrl(true);
+      if (result.authorization_url) {
+        window.open(result.authorization_url, '_blank', 'noopener,noreferrer');
+      } else {
+        setDriveError(result.message || 'Authorization URL unavailable.');
+      }
+    } catch (err) {
+      setDriveError(err instanceof Error ? err.message : 'Failed to start Google Drive OAuth.');
+    } finally {
+      setDriveBusy(false);
+    }
+  };
+
+  const tokenHealth = driveStatus?.token_health;
+  const driveValid = Boolean(tokenHealth?.valid);
+  const driveNeedsReconnect = Boolean(driveStatus && !driveValid);
+
   return (
     <div className="doka-dashboard">
       <section>
@@ -85,6 +155,72 @@ export default function IntegrationsPage() {
           </p>
         </div>
       </div>
+
+      {/* Interactive Google Drive OAuth Card */}
+      <Card className="rounded-2xl border border-slate-800/80 bg-[#0E1420]/90 shadow-sm p-5">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-3.5">
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-emerald-500/20 bg-emerald-500/10 text-emerald-400">
+              <HardDrive className="h-5 w-5" />
+            </span>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-sm font-bold text-white">Google Drive Cold Archive OAuth</h3>
+                <Badge
+                  variant="outline"
+                  className={
+                    driveLoading
+                      ? 'border-slate-700 bg-slate-800/60 text-slate-300 font-mono text-[10px]'
+                      : driveValid
+                        ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-400 font-mono text-[10px]'
+                        : 'border-amber-500/40 bg-amber-500/10 text-amber-300 font-mono text-[10px]'
+                  }
+                >
+                  {driveLoading ? 'Checking...' : driveValid ? 'Connected' : 'Reconnect Needed'}
+                </Badge>
+              </div>
+              <p className="mt-1 text-xs text-slate-400 leading-relaxed">
+                {driveLoading
+                  ? 'Verifying Google Drive refresh token against live OAuth endpoint.'
+                  : driveValid
+                    ? 'Google Drive refresh token is valid and ready for cold vault exports.'
+                    : `Google Drive OAuth needs authorization${tokenHealth?.error ? ` (${tokenHealth.error})` : ''}.`}
+              </p>
+              {driveError && (
+                <p className="mt-2 flex items-center gap-1.5 text-xs text-amber-300">
+                  <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                  {driveError}
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void loadDriveStatus()}
+              disabled={driveLoading || driveBusy}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900/80 px-3 py-2 text-xs font-medium text-slate-200 hover:border-slate-500 disabled:opacity-50"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${driveLoading ? 'animate-spin' : ''}`} />
+              Verify
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleReconnectDrive()}
+              disabled={driveBusy}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/15 px-3.5 py-2 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/25 disabled:opacity-50"
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+              {driveBusy
+                ? 'Starting OAuth...'
+                : driveNeedsReconnect || driveValid
+                  ? 'Reconnect Google Drive'
+                  : 'Connect Google Drive'}
+            </button>
+          </div>
+        </div>
+      </Card>
 
       {/* Services Grid */}
       <section className="grid gap-4 md:grid-cols-2">
