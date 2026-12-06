@@ -31,6 +31,9 @@ def test_worker_exposes_authenticated_free_ai_and_collab_routes():
         '@app.get("/api/documents/{document_id}/comments")',
         '@app.post("/api/documents/{document_id}/comments"',
         '@app.post("/api/documents/share")',
+        '@app.get("/api/integrations/google-drive/status")',
+        '@app.get("/api/integrations/google-drive/authorize")',
+        '@app.get("/api/integrations/google-drive/callback"',
     ):
         assert marker in WORKER_SOURCE
 

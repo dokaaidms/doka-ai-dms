@@ -12,13 +12,15 @@ import json
 import logging
 import os
 import re
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Literal
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 from uuid import uuid4
 
 from fastapi import Depends, FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 from js import Object, Uint8Array, crypto, fetch as js_fetch
@@ -1173,6 +1175,132 @@ async def complete_google_drive_export(
         "provider": "google_drive", "file_id": payload.file_id, "sha256": payload.sha256.lower(),
     })
     return {"document": rows[0]}
+
+
+def _drive_redirect_uri(request: Request) -> str:
+    configured = _env(request, "GOOGLE_DRIVE_REDIRECT_URI").strip()
+    if configured:
+        return configured
+    return "https://doka-ai-dms.logixaflow.workers.dev/api/integrations/google-drive/callback"
+
+
+@app.get("/api/integrations/google-drive/status")
+async def google_drive_oauth_status(
+    request: Request,
+    verify: bool = False,
+    user_id: str = Depends(require_user),
+):
+    _ = user_id
+    client_id = _env(request, "GOOGLE_DRIVE_CLIENT_ID").strip()
+    client_secret = _env(request, "GOOGLE_DRIVE_CLIENT_SECRET").strip()
+    refresh_token = _env(request, "GOOGLE_DRIVE_REFRESH_TOKEN").strip()
+    redirect_uri = _drive_redirect_uri(request)
+    payload: dict = {
+        "oauth_client_configured": bool(client_id and client_secret and redirect_uri),
+        "refresh_token_configured": bool(refresh_token),
+        "folder_id_configured": bool(_env(request, "GOOGLE_DRIVE_FOLDER_ID").strip()),
+        "redirect_uri": redirect_uri,
+    }
+    if verify:
+        provider = build_google_drive_provider(request, _storage_fetcher)
+        if provider is None:
+            payload["token_health"] = {"configured": False, "valid": False, "error": "missing_credentials"}
+        else:
+            try:
+                await provider._access_token()
+                payload["token_health"] = {"configured": True, "valid": True, "error": None}
+            except RuntimeError as exc:
+                payload["token_health"] = {"configured": True, "valid": False, "error": str(exc)}
+    return payload
+
+
+@app.get("/api/integrations/google-drive/authorize")
+async def google_drive_oauth_authorize(
+    request: Request,
+    force: bool = False,
+    redirect: bool = False,
+    user_id: str = Depends(require_user),
+):
+    client_id = _env(request, "GOOGLE_DRIVE_CLIENT_ID").strip()
+    client_secret = _env(request, "GOOGLE_DRIVE_CLIENT_SECRET").strip()
+    refresh_token = _env(request, "GOOGLE_DRIVE_REFRESH_TOKEN").strip()
+    redirect_uri = _drive_redirect_uri(request)
+    if refresh_token and not force:
+        return {
+            "status": "configured",
+            "message": "Google Drive refresh token is already set. Pass ?force=true to re-consent.",
+        }
+    if not (client_id and client_secret and redirect_uri):
+        raise HTTPException(
+            status_code=503,
+            detail="GOOGLE_DRIVE_CLIENT_ID, GOOGLE_DRIVE_CLIENT_SECRET, and GOOGLE_DRIVE_REDIRECT_URI are required.",
+        )
+    state = sign_session(
+        _storage_session_secret(request),
+        {"purpose": "google_drive_oauth", "owner_id": user_id, "expires_at": int(time.time()) + 600},
+    )
+    params = {
+        "client_id": client_id,
+        "redirect_uri": redirect_uri,
+        "response_type": "code",
+        "scope": "https://www.googleapis.com/auth/drive.file",
+        "access_type": "offline",
+        "prompt": "consent",
+        "include_granted_scopes": "true",
+        "state": state,
+    }
+    url = "https://accounts.google.com/o/oauth2/v2/auth?" + urlencode(params)
+    if redirect:
+        return RedirectResponse(url=url, status_code=302)
+    return {"authorization_url": url, "redirect_uri": redirect_uri}
+
+
+@app.get("/api/integrations/google-drive/callback", response_class=HTMLResponse)
+async def google_drive_oauth_callback(
+    request: Request,
+    code: str,
+    state: str,
+):
+    try:
+        signed = verify_session(_storage_session_secret(request), state)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="OAuth state is invalid or expired.") from exc
+    if signed.get("purpose") != "google_drive_oauth":
+        raise HTTPException(status_code=400, detail="OAuth state purpose is invalid.")
+    client_id = _env(request, "GOOGLE_DRIVE_CLIENT_ID").strip()
+    client_secret = _env(request, "GOOGLE_DRIVE_CLIENT_SECRET").strip()
+    redirect_uri = _drive_redirect_uri(request)
+    if not (client_id and client_secret and redirect_uri):
+        raise HTTPException(status_code=503, detail="Google Drive OAuth is not configured.")
+    body_form = (
+        "code=" + quote(code, safe="")
+        + "&client_id=" + quote(client_id, safe="")
+        + "&client_secret=" + quote(client_secret, safe="")
+        + "&redirect_uri=" + quote(redirect_uri, safe="")
+        + "&grant_type=authorization_code"
+    )
+    status_code, token_payload = await _fetch(
+        request,
+        "https://oauth2.googleapis.com/token",
+        method="POST",
+        headers={"Content-Type": "application/x-www-form-urlencoded"},
+        body=body_form,
+    )
+    if status_code >= 300 or not isinstance(token_payload, dict):
+        raise HTTPException(status_code=502, detail="Google OAuth token exchange failed.")
+    refresh_token = str(token_payload.get("refresh_token") or "").strip()
+    if not refresh_token:
+        raise HTTPException(
+            status_code=502,
+            detail="Google did not return a refresh_token; revoke consent and authorize again.",
+        )
+    html_body = (
+        "<h2>Doka AI DMS Google Drive Authorization Complete</h2>"
+        "<p>Copy the refresh token below into Cloudflare Worker secret "
+        "<code>GOOGLE_DRIVE_REFRESH_TOKEN</code> (and update local <code>02_Doka-AI-DMS_ENV.txt</code>):</p>"
+        f"<textarea readonly rows='6' cols='100'>{html.escape(refresh_token)}</textarea>"
+    )
+    return HTMLResponse(content=html_body, headers={"Cache-Control": "no-store"})
 
 
 @app.post("/api/storage/upload-session")
