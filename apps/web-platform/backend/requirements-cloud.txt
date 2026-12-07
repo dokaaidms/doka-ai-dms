@@ -1,13 +1,13 @@
 # Minimal dependencies for the stateless Supabase-backed Cloud API.
 # The local Personal Edition keeps using requirements-local.txt.
-fastapi==0.162.2
-uvicorn[standard]==0.54.0
-python-multipart==0.0.33
+fastapi==0.165.1
+uvicorn[standard]==0.55.0
+python-multipart==0.0.34
 python-dotenv==1.2.4
-PyYAML==6.0.3
-loguru==0.7.3
-sentry-sdk[fastapi]==2.74.0
+PyYAML==6.0.4
+loguru==0.8.0
+sentry-sdk[fastapi]==3.0.2
 PyJWT==2.15.1
 argon2-cffi==25.1.0
-httpx==0.28.1
-boto3==1.43.126
+httpx==0.29.0
+boto3==1.44.18
