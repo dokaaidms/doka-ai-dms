@@ -38,48 +38,10 @@ interface CitationItem {
 export default function SmartIngest() {
   const [activeTab, setActiveTab] = useState<'receipts' | 'multidoc' | 'pii'>('receipts');
 
-  // Receipt Scanner State
-  const [receipts, setReceipts] = useState<ReceiptRecord[]>([
-    {
-      id: 'REC-2026-001',
-      source: 'Telegram',
-      vendor: 'City Mart Holding Co., Ltd.',
-      date: '2026-11-20',
-      currency: 'MMK',
-      total: 24150,
-      tax: 1150,
-      category: 'Retail & Groceries',
-      status: 'Verified',
-    },
-    {
-      id: 'REC-2026-002',
-      source: 'WhatsApp',
-      vendor: 'Grab Taxi Yangon',
-      date: '2026-11-21',
-      currency: 'MMK',
-      total: 8500,
-      tax: 0,
-      category: 'Travel & Transport',
-      status: 'Parsed',
-    },
-    {
-      id: 'REC-2026-003',
-      source: 'Manual Upload',
-      vendor: 'Amazon Web Services (AWS)',
-      date: '2026-11-19',
-      currency: 'USD',
-      total: 142.50,
-      tax: 0,
-      category: 'Cloud & Software',
-      status: 'Verified',
-    },
-  ]);
-
-  // Cloud documents corpus
+  // Receipt Scanner State (starts cleanly empty until user extracts a receipt)
+  const [receipts, setReceipts] = useState<ReceiptRecord[]>([]);
   const [cloudDocs, setCloudDocs] = useState<CloudDocument[]>([]);
-  const [receiptTextInput, setReceiptTextInput] = useState(
-    'Vendor: Yangon Express Hardware\nDate: 2026-12-01\nSubtotal: 42000 MMK\nCommercial Tax (5%): 2100 MMK\nTotal: 44100 MMK'
-  );
+  const [receiptTextInput, setReceiptTextInput] = useState('');
   const [extractingReceipt, setExtractingReceipt] = useState(false);
   const [receiptError, setReceiptError] = useState<string | null>(null);
 
@@ -242,8 +204,11 @@ export default function SmartIngest() {
       setChatCitations(
         srcs.map((s: Record<string, unknown>, idx: number) => ({
           docTitle: String(s.filename || `Cloud Document ${idx + 1}`),
-          page: 1,
-          snippet: `Folder: ${String(s.folder_path || '/')} · Grounded via ${String(data.provider || 'Free AI')}`,
+          page: typeof s.chunk_index === 'number' ? s.chunk_index + 1 : 1,
+          snippet: String(
+            s.matched_excerpt ||
+              `Folder: ${String(s.folder_path || '/')} · Grounded via ${String(data.provider || 'Free AI')}`
+          ),
         }))
       );
     } catch (err) {
@@ -310,14 +275,30 @@ export default function SmartIngest() {
                 <h2 className="text-sm font-semibold text-white">AI Receipt &amp; Invoice Extractor (Free Plan)</h2>
                 <p className="text-xs text-slate-400">Paste Myanmar/English receipt text to extract vendor, tax, currency &amp; total via Gemini / OpenRouter / Cloudflare AI.</p>
               </div>
-              <Button size="sm" onClick={() => void handleExtractReceiptAI()} disabled={extractingReceipt || !receiptTextInput.trim()} className="text-xs bg-cyan-600 hover:bg-cyan-500 text-white">
-                <Sparkles className="w-3.5 h-3.5 mr-1.5" />
-                {extractingReceipt ? 'Extracting…' : 'Extract Receipt w/ AI'}
-              </Button>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() =>
+                    setReceiptTextInput(
+                      'Vendor: Yangon Express Hardware\nDate: 2026-12-01\nSubtotal: 42000 MMK\nCommercial Tax (5%): 2100 MMK\nTotal: 44100 MMK'
+                    )
+                  }
+                  className="text-xs border-slate-700 text-slate-300"
+                >
+                  Load Sample Receipt
+                </Button>
+                <Button size="sm" onClick={() => void handleExtractReceiptAI()} disabled={extractingReceipt || !receiptTextInput.trim()} className="text-xs bg-cyan-600 hover:bg-cyan-500 text-white">
+                  <Sparkles className="w-3.5 h-3.5 mr-1.5" />
+                  {extractingReceipt ? 'Extracting…' : 'Extract Receipt w/ AI'}
+                </Button>
+              </div>
             </div>
             <Textarea
               rows={3}
               value={receiptTextInput}
+              placeholder="Paste Myanmar or English receipt/invoice text to extract fields..."
               onChange={(e) => setReceiptTextInput(e.target.value)}
               className="bg-slate-950 border-slate-800 text-xs text-slate-200 font-mono"
             />
@@ -343,31 +324,39 @@ export default function SmartIngest() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/60">
-                {receipts.map((rec) => (
-                  <tr key={rec.id} className="hover:bg-slate-800/30 transition-colors">
-                    <td className="py-3 px-4 font-mono font-medium text-cyan-300">{rec.id}</td>
-                    <td className="py-3 px-4">
-                      <span className="px-2 py-0.5 rounded text-[10px] bg-slate-800 text-slate-300 border border-slate-700">
-                        {rec.source}
-                      </span>
-                    </td>
-                    <td className="py-3 px-4 font-semibold text-slate-200">{rec.vendor}</td>
-                    <td className="py-3 px-4 text-slate-400">{rec.category}</td>
-                    <td className="py-3 px-4 text-slate-400">{rec.date}</td>
-                    <td className="py-3 px-4 text-right font-mono font-bold text-white">
-                      {rec.total.toLocaleString()} {rec.currency}
-                    </td>
-                    <td className="py-3 px-4 text-center">
-                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
-                        rec.status === 'Verified' 
-                          ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30' 
-                          : 'bg-cyan-500/10 text-cyan-300 border border-cyan-500/30'
-                      }`}>
-                        {rec.status}
-                      </span>
+                {receipts.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="py-8 px-4 text-center text-xs text-slate-400">
+                      No extracted receipts yet. Paste receipt text above or click &quot;Load Sample Receipt&quot; to test free-tier extraction.
                     </td>
                   </tr>
-                ))}
+                ) : (
+                  receipts.map((rec) => (
+                    <tr key={rec.id} className="hover:bg-slate-800/30 transition-colors">
+                      <td className="py-3 px-4 font-mono font-medium text-cyan-300">{rec.id}</td>
+                      <td className="py-3 px-4">
+                        <span className="px-2 py-0.5 rounded text-[10px] bg-slate-800 text-slate-300 border border-slate-700">
+                          {rec.source}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 font-semibold text-slate-200">{rec.vendor}</td>
+                      <td className="py-3 px-4 text-slate-400">{rec.category}</td>
+                      <td className="py-3 px-4 text-slate-400">{rec.date}</td>
+                      <td className="py-3 px-4 text-right font-mono font-bold text-white">
+                        {rec.total.toLocaleString()} {rec.currency}
+                      </td>
+                      <td className="py-3 px-4 text-center">
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                          rec.status === 'Verified'
+                            ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30'
+                            : 'bg-cyan-500/10 text-cyan-300 border border-cyan-500/30'
+                        }`}>
+                          {rec.status}
+                        </span>
+                      </td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           </div>

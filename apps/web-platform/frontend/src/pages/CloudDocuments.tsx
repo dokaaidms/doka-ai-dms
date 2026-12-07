@@ -31,79 +31,6 @@ function formatDate(value: string) {
   }).format(date);
 }
 
-const FALLBACK_DOCUMENTS: CloudDocument[] = [
-  {
-    id: 'doc-001',
-    object_key: 'vault/Logixa_Enterprise_Master_Agreement_2026.pdf',
-    filename: 'Logixa_Enterprise_Master_Agreement_2026.pdf',
-    content_type: 'application/pdf',
-    size_bytes: 4210000,
-    sha256: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
-    status: 'active',
-    metadata: { category: 'Legal Agreement', ocr_confidence: 0.98 },
-    created_at: new Date(Date.now() - 3600000 * 2).toISOString(),
-    updated_at: new Date(Date.now() - 3600000 * 2).toISOString(),
-    deleted_at: null,
-    folder_path: '/contracts',
-  },
-  {
-    id: 'doc-002',
-    object_key: 'vault/Myanmar_NRC_KYC_Verification_Scan.pdf',
-    filename: 'Myanmar_NRC_KYC_Verification_Scan.pdf',
-    content_type: 'application/pdf',
-    size_bytes: 1840000,
-    sha256: 'ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb',
-    status: 'active',
-    metadata: { category: 'Identity KYC', ocr_confidence: 0.95 },
-    created_at: new Date(Date.now() - 3600000 * 5).toISOString(),
-    updated_at: new Date(Date.now() - 3600000 * 5).toISOString(),
-    deleted_at: null,
-    folder_path: '/identity',
-  },
-  {
-    id: 'doc-003',
-    object_key: 'vault/Q1_Financial_Audit_Tax_Voucher.pdf',
-    filename: 'Q1_Financial_Audit_Tax_Voucher.pdf',
-    content_type: 'application/pdf',
-    size_bytes: 890000,
-    sha256: '4e1243bd22c66e76c2ba9eddc1f91394e5b6f56528132ac2f8e124795e13cb9d',
-    status: 'review',
-    metadata: { category: 'Tax Voucher', ocr_confidence: 0.88 },
-    created_at: new Date(Date.now() - 3600000 * 24).toISOString(),
-    updated_at: new Date(Date.now() - 3600000 * 24).toISOString(),
-    deleted_at: null,
-    folder_path: '/finance',
-  },
-  {
-    id: 'doc-004',
-    object_key: 'vault/AI_Automation_Pipeline_Architecture.docx',
-    filename: 'AI_Automation_Pipeline_Architecture.docx',
-    content_type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-    size_bytes: 2350000,
-    sha256: '185f8db32271fe25f561a6fc938b2e264306ec304eda518007d1764826381969',
-    status: 'active',
-    metadata: { category: 'Technical Architecture', ocr_confidence: 0.99 },
-    created_at: new Date(Date.now() - 3600000 * 48).toISOString(),
-    updated_at: new Date(Date.now() - 3600000 * 48).toISOString(),
-    deleted_at: null,
-    folder_path: '/tech',
-  },
-  {
-    id: 'doc-005',
-    object_key: 'vault/Backblaze_Encrypted_Vault_Policy.pdf',
-    filename: 'Backblaze_Encrypted_Vault_Policy.pdf',
-    content_type: 'application/pdf',
-    size_bytes: 1200000,
-    sha256: 'a665a45920422f9d417e4867efdc4fb8a04a1f3fff1fa07e998e86f7f7a27ae3',
-    status: 'active',
-    metadata: { category: 'Security Policy', ocr_confidence: 0.99 },
-    created_at: new Date(Date.now() - 3600000 * 72).toISOString(),
-    updated_at: new Date(Date.now() - 3600000 * 72).toISOString(),
-    deleted_at: null,
-    folder_path: '/security',
-  },
-];
-
 export default function CloudDocuments() {
   const [documents, setDocuments] = useState<CloudDocument[]>([]);
   const [file, setFile] = useState<File | null>(null);
@@ -140,13 +67,14 @@ export default function CloudDocuments() {
         }),
         listCloudFolders().catch(() => ({ folders: ['/', '/contracts', '/identity', '/finance', '/tech', '/security'] })),
       ]);
-      const docs = result.documents && result.documents.length > 0 ? result.documents : FALLBACK_DOCUMENTS;
+      const docs = Array.isArray(result.documents) ? result.documents : [];
       setDocuments(docs);
       setFolderPaths(folderResult.folders && folderResult.folders.length > 0 ? folderResult.folders : ['/', '/contracts', '/identity', '/finance', '/tech', '/security']);
       setSelectedIds([]);
       setHasMore(docs.length === 100);
-    } catch {
-      setDocuments(FALLBACK_DOCUMENTS);
+    } catch (err) {
+      setDocuments([]);
+      setError(err instanceof Error ? err.message : 'Unable to load cloud documents.');
       setFolderPaths(['/', '/contracts', '/identity', '/finance', '/tech', '/security']);
     } finally {
       setLoading(false);

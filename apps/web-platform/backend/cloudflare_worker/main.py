@@ -1628,6 +1628,16 @@ async def update_document(request: Request, document_id: str, update: DocumentUp
     if "folder_path" in payload:
         payload["folder_path"] = _normalize_folder_path(payload["folder_path"])
     result = await _update_document_fields(request, document_id, user_id, payload)
+    if isinstance(payload.get("metadata"), dict):
+        meta_text = _extract_searchable_meta_text(payload["metadata"])
+        if len(meta_text) >= 20:
+            await _upsert_d1_document_text(
+                request,
+                user_id,
+                document_id,
+                str(result["document"].get("filename") or document_id),
+                meta_text,
+            )
     await _audit(request, user_id, "update", document_id, result["document"].get("filename"), {"fields": sorted(payload.keys())})
     return result
 
@@ -1732,6 +1742,7 @@ async def permanently_delete_document(request: Request, document_id: str, user_i
     if metadata_status >= 300 or not isinstance(deleted, list) or not deleted:
         raise HTTPException(status_code=503, detail=f"Document metadata deletion failed ({metadata_status}); retry cleanup if needed.")
 
+    await _delete_d1_document_chunks(request, user_id, document_id)
     await _audit(
         request, user_id, "permanent_delete", None, document.get("filename"),
         {"document_id": document_id, "deleted_version_objects": len(objects) - 1},
@@ -1743,6 +1754,11 @@ class DocChatRequest(BaseModel):
     document_ids: list[str] = Field(default_factory=list, max_length=25)
     question: str = Field(min_length=1, max_length=2000)
     context_text: str | None = Field(default=None, max_length=12000)
+
+
+class DocumentTextIndexRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=100000)
+    summary: str | None = Field(default=None, max_length=2000)
 
 
 class BrainTeachContextRequest(BaseModel):
@@ -1803,6 +1819,130 @@ async def _ensure_d1_brain_tables(db: D1Database) -> None:
         "id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, title TEXT NOT NULL, "
         "content TEXT NOT NULL, created_at TEXT NOT NULL)"
     )
+
+
+async def _ensure_d1_doc_index_table(db: D1Database) -> None:
+    await db.execute(
+        "CREATE TABLE IF NOT EXISTS doka_document_chunks ("
+        "id TEXT PRIMARY KEY, document_id TEXT NOT NULL, owner_id TEXT NOT NULL, "
+        "filename TEXT NOT NULL, chunk_index INTEGER NOT NULL, content TEXT NOT NULL, "
+        "updated_at TEXT NOT NULL)"
+    )
+
+
+def _chunk_doc_text(text: str, *, chunk_size: int = 900, overlap: int = 120, max_chunks: int = 24) -> list[str]:
+    clean = re.sub(r"\s+", " ", (text or "")).strip()
+    if not clean:
+        return []
+    chunks: list[str] = []
+    step = max(200, chunk_size - overlap)
+    start = 0
+    while start < len(clean) and len(chunks) < max_chunks:
+        piece = clean[start : start + chunk_size].strip()
+        if piece:
+            chunks.append(piece)
+        if start + chunk_size >= len(clean):
+            break
+        start += step
+    return chunks
+
+
+def _extract_searchable_meta_text(meta: dict | None) -> str:
+    if not isinstance(meta, dict) or not meta:
+        return ""
+    parts: list[str] = []
+    for key in ("summary", "text_summary", "ocr_text", "extracted_text", "text", "ocr_text_preview"):
+        val = meta.get(key)
+        if isinstance(val, str) and val.strip():
+            parts.append(val.strip())
+    if meta.get("category"):
+        parts.append(f"Category: {meta['category']}")
+    if isinstance(meta.get("ai_tags"), list) and meta["ai_tags"]:
+        parts.append("Tags: " + ", ".join(str(t) for t in meta["ai_tags"][:12]))
+    combined = "\n".join(parts).strip()
+    if combined:
+        return combined[:6000]
+    return json.dumps(meta, ensure_ascii=False)[:1500]
+
+
+async def _upsert_d1_document_text(
+    request: Request,
+    user_id: str,
+    document_id: str,
+    filename: str,
+    raw_text: str,
+) -> int:
+    chunks = _chunk_doc_text(raw_text)
+    if not chunks:
+        return 0
+    try:
+        db = D1Database.from_request(request)
+        await _ensure_d1_doc_index_table(db)
+        await db.execute(
+            "DELETE FROM doka_document_chunks WHERE owner_id = ? AND document_id = ?",
+            (user_id, document_id),
+        )
+        now_iso = datetime.now(timezone.utc).isoformat()
+        for idx, chunk in enumerate(chunks):
+            await db.execute(
+                "INSERT INTO doka_document_chunks (id, document_id, owner_id, filename, chunk_index, content, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (f"{document_id}:{idx}", document_id, user_id, filename[:255], idx, chunk, now_iso),
+            )
+        return len(chunks)
+    except Exception:
+        return 0
+
+
+async def _delete_d1_document_chunks(request: Request, user_id: str, document_id: str) -> None:
+    try:
+        db = D1Database.from_request(request)
+        await _ensure_d1_doc_index_table(db)
+        await db.execute(
+            "DELETE FROM doka_document_chunks WHERE owner_id = ? AND document_id = ?",
+            (user_id, document_id),
+        )
+    except Exception:
+        pass
+
+
+async def _search_d1_document_chunks(
+    request: Request,
+    user_id: str,
+    *,
+    terms: list[str],
+    document_ids: list[str] | None = None,
+    limit: int = 12,
+) -> list[dict]:
+    try:
+        db = D1Database.from_request(request)
+        await _ensure_d1_doc_index_table(db)
+        sql = "SELECT document_id, filename, chunk_index, content, updated_at FROM doka_document_chunks WHERE owner_id = ?"
+        params: list[Any] = [user_id]
+        clean_ids = [str(i).strip() for i in (document_ids or []) if str(i).strip()][:25]
+        if clean_ids:
+            placeholders = ", ".join("?" for _ in clean_ids)
+            sql += f" AND document_id IN ({placeholders})"
+            params.extend(clean_ids)
+        clean_terms = [t for t in terms if len(t) >= 2][:6]
+        if clean_terms:
+            like_clauses = " OR ".join("lower(content) LIKE ? OR lower(filename) LIKE ?" for _ in clean_terms)
+            sql += f" AND ({like_clauses})"
+            for t in clean_terms:
+                pat = f"%{t.lower()}%"
+                params.extend([pat, pat])
+        sql += " ORDER BY updated_at DESC, chunk_index ASC LIMIT ?"
+        params.append(max(1, min(limit * 3, 90)))
+        rows = await db.all(sql, tuple(params))
+        scored: list[tuple[int, dict]] = []
+        for row in rows:
+            content_low = f"{row.get('filename', '')} {row.get('content', '')}".lower()
+            score = sum(content_low.count(t.lower()) for t in clean_terms) if clean_terms else 1
+            scored.append((score, dict(row)))
+        scored.sort(key=lambda pair: (pair[0], -int(pair[1].get("chunk_index", 0))), reverse=True)
+        return [item for _score, item in scored[:limit]]
+    except Exception:
+        return []
 
 
 def _is_doka_teach_command(text: str) -> bool:
@@ -2001,6 +2141,27 @@ async def upsert_brain_soul_context(
     )
 
 
+@app.post("/api/documents/{document_id}/index-text")
+async def index_document_text(
+    request: Request,
+    document_id: str,
+    payload: DocumentTextIndexRequest,
+    user_id: str = Depends(require_user),
+):
+    doc = await _get_owned_doc(request, document_id, user_id)
+    filename = str(doc.get("filename") or document_id)
+    raw_text = f"{payload.summary.strip()}\n{payload.text.strip()}".strip() if payload.summary else payload.text.strip()
+    chunk_count = await _upsert_d1_document_text(request, user_id, document_id, filename, raw_text)
+    meta = dict(doc.get("metadata") or {}) if isinstance(doc.get("metadata"), dict) else {}
+    meta["ocr_text_preview"] = re.sub(r"\s+", " ", raw_text)[:1200]
+    meta["indexed_chunks"] = chunk_count
+    if payload.summary:
+        meta["summary"] = payload.summary.strip()[:500]
+    await _update_document_fields(request, document_id, user_id, {"metadata": meta})
+    await _audit(request, user_id, "index_text", document_id, filename, {"chunks": chunk_count, "chars": len(raw_text)})
+    return {"document_id": document_id, "filename": filename, "indexed_chunks": chunk_count, "chars": len(raw_text)}
+
+
 @app.post("/api/docs/chat")
 async def docs_chat(request: Request, payload: DocChatRequest, user_id: str = Depends(require_user)):
     if _is_doka_teach_command(payload.question):
@@ -2017,7 +2178,7 @@ async def docs_chat(request: Request, payload: DocChatRequest, user_id: str = De
     token = _token_from_request(request)
     query = (
         f"select=id,filename,content_type,size_bytes,folder_path,status,metadata"
-        f"&owner_id=eq.{quote(user_id, safe='')}&deleted_at=is.null&order=created_at.desc&limit=40"
+        f"&owner_id=eq.{quote(user_id, safe='')}&deleted_at=is.null&order=created_at.desc&limit=100"
     )
     status, rows = await _fetch(
         request,
@@ -2026,16 +2187,30 @@ async def docs_chat(request: Request, payload: DocChatRequest, user_id: str = De
     )
     docs = rows if status < 300 and isinstance(rows, list) else []
     q_terms = [t for t in payload.question.lower().split() if len(t) >= 2][:8]
+    matched_chunks = await _search_d1_document_chunks(
+        request,
+        user_id,
+        terms=q_terms,
+        document_ids=payload.document_ids or None,
+        limit=12,
+    )
+    chunks_by_doc: dict[str, list[dict]] = {}
+    for ch in matched_chunks:
+        chunks_by_doc.setdefault(str(ch.get("document_id")), []).append(ch)
+
     if payload.document_ids:
         wanted = set(payload.document_ids)
         docs = [d for d in docs if str(d.get("id")) in wanted] or docs[:12]
     elif q_terms:
         docs = sorted(
             docs,
-            key=lambda d: sum(
-                1
-                for t in q_terms
-                if t in f"{d.get('filename', '')} {d.get('folder_path', '')} {json.dumps(d.get('metadata') or {})}".lower()
+            key=lambda d: (
+                len(chunks_by_doc.get(str(d.get("id")), [])) * 3
+                + sum(
+                    1
+                    for t in q_terms
+                    if t in f"{d.get('filename', '')} {d.get('folder_path', '')} {_extract_searchable_meta_text(d.get('metadata'))}".lower()
+                )
             ),
             reverse=True,
         )[:12]
@@ -2044,14 +2219,41 @@ async def docs_chat(request: Request, payload: DocChatRequest, user_id: str = De
 
     doc_lines = []
     sources = []
+    seen_doc_ids: set[str] = set()
     for d in docs:
+        doc_id = str(d.get("id"))
+        seen_doc_ids.add(doc_id)
         meta = d.get("metadata") if isinstance(d.get("metadata"), dict) else {}
+        doc_chunks = chunks_by_doc.get(doc_id, [])
+        chunk_text = "\n  Excerpt: ".join(str(c.get("content") or "")[:900] for c in doc_chunks[:3])
+        meta_text = _extract_searchable_meta_text(meta)[:1200]
         summary = (
-            f"id={d.get('id')} | file={d.get('filename')} | folder={d.get('folder_path','/')} "
-            f"| type={d.get('content_type')} | status={d.get('status')} | metadata={json.dumps(meta, ensure_ascii=False)[:400]}"
+            f"id={doc_id} | file={d.get('filename')} | folder={d.get('folder_path','/')} "
+            f"| type={d.get('content_type')} | status={d.get('status')} "
+            f"| extracted_info={chunk_text or meta_text}"
         )
         doc_lines.append(summary)
-        sources.append({"id": d.get("id"), "filename": d.get("filename"), "folder_path": d.get("folder_path", "/")})
+        sources.append({
+            "id": d.get("id"),
+            "filename": d.get("filename"),
+            "folder_path": d.get("folder_path", "/"),
+            "chunk_index": doc_chunks[0].get("chunk_index") if doc_chunks else None,
+            "matched_excerpt": str(doc_chunks[0].get("content") or "")[:240] if doc_chunks else meta_text[:240],
+        })
+
+    for ch in matched_chunks:
+        cid = str(ch.get("document_id"))
+        if cid not in seen_doc_ids:
+            seen_doc_ids.add(cid)
+            excerpt = str(ch.get("content") or "")
+            doc_lines.append(f"id={cid} | file={ch.get('filename')} | indexed_chunk={excerpt[:900]}")
+            sources.append({
+                "id": cid,
+                "filename": ch.get("filename"),
+                "folder_path": "/",
+                "chunk_index": ch.get("chunk_index"),
+                "matched_excerpt": excerpt[:240],
+            })
 
     brain_prefix = await _load_doka_brain_prefix(request, user_id, payload.question)
     extra_ctx = f"\nUser-supplied text/excerpt:\n{payload.context_text.strip()}" if payload.context_text else ""
@@ -2059,7 +2261,7 @@ async def docs_chat(request: Request, payload: DocChatRequest, user_id: str = De
     system_prompt = (
         (brain_prefix + "\n\n" if brain_prefix else "")
         + "You are Doka AI DMS assistant. Answer clearly in the user's language (English or Burmese) "
-        + "using active Brain Soul rules, saved Brain memories, and the supplied cloud documents. Cite matching filenames clearly. "
+        + "using active Brain Soul rules, saved Brain memories, and the supplied cloud document excerpts. Cite matching filenames clearly. "
         + "If the context does not contain a specific detail, state honestly what is present and what is missing."
     )
     user_prompt = f"Cloud Documents:\n{docs_block}{extra_ctx}\n\nQuestion: {payload.question.strip()}"
@@ -2078,6 +2280,7 @@ async def docs_chat(request: Request, payload: DocChatRequest, user_id: str = De
         "provider": provider,
         "method": "free-ai-worker",
         "brain_active": bool(brain_prefix),
+        "chunks_matched": len(matched_chunks),
     }
 
 
@@ -2130,6 +2333,14 @@ async def extract_receipt_endpoint(request: Request, document_id: str, user_id: 
         "provider": provider,
     }
     if doc:
+        receipt_summary = f"Vendor: {extracted['vendor']} | Total: {extracted['total_amount']} {extracted['currency']} | Date: {extracted['date']} | Category: {extracted['category']}"
+        await _upsert_d1_document_text(
+            request,
+            user_id,
+            document_id,
+            str(doc.get("filename") or document_id),
+            f"{receipt_summary}\n{receipt_text}".strip(),
+        )
         await _audit(request, user_id, "extract_receipt", document_id, doc.get("filename"), {"provider": provider})
     return {"extracted_data": extracted, "provider": provider}
 
@@ -2259,7 +2470,7 @@ async def semantic_search_compat(
     token = _token_from_request(request)
     query_str = (
         f"select=id,filename,content_type,size_bytes,folder_path,status,metadata,created_at"
-        f"&owner_id=eq.{quote(user_id, safe='')}&deleted_at=is.null&order=created_at.desc&limit=100"
+        f"&owner_id=eq.{quote(user_id, safe='')}&deleted_at=is.null&order=created_at.desc&limit=200"
     )
     status, rows = await _fetch(
         request,
@@ -2269,21 +2480,49 @@ async def semantic_search_compat(
     docs = rows if status < 300 and isinstance(rows, list) else []
     q_low = q.strip().lower()
     terms = [t for t in re.split(r"\s+", q_low) if t]
-    scored = []
+    chunk_hits = await _search_d1_document_chunks(request, user_id, terms=terms, limit=40)
+    chunks_by_doc: dict[str, dict] = {}
+    for ch in chunk_hits:
+        doc_key = str(ch.get("document_id"))
+        if doc_key not in chunks_by_doc:
+            chunks_by_doc[doc_key] = ch
+
+    scored: dict[str, dict] = {}
     for d in docs:
-        hay = f"{d.get('filename','')} {d.get('folder_path','')} {json.dumps(d.get('metadata') or {})}".lower()
+        doc_key = str(d.get("id"))
+        meta_text = _extract_searchable_meta_text(d.get("metadata"))
+        chunk_row = chunks_by_doc.get(doc_key)
+        chunk_text = str(chunk_row.get("content") or "") if chunk_row else ""
+        hay = f"{d.get('filename','')} {d.get('folder_path','')} {meta_text} {chunk_text}".lower()
         hits = sum(1 for t in terms if t in hay)
-        if not terms or hits > 0:
-            scored.append({
+        phrase_bonus = 0.2 if q_low and q_low in hay else 0.0
+        if not terms or hits > 0 or chunk_row:
+            scored[doc_key] = {
                 "id": d.get("id"),
                 "filename": d.get("filename"),
                 "folder_path": d.get("folder_path", "/"),
                 "status": d.get("status"),
-                "score": round(min(0.99, 0.45 + 0.15 * hits), 2) if terms else 0.9,
-                "snippet": json.dumps(d.get("metadata") or {}, ensure_ascii=False)[:180],
-            })
-    scored.sort(key=lambda x: x["score"], reverse=True)
-    return {"results": scored[:25], "query": q, "total": len(scored)}
+                "score": round(min(0.99, 0.40 + 0.14 * max(hits, 1 if chunk_row else 0) + phrase_bonus), 2) if terms else 0.9,
+                "snippet": chunk_text[:220] if chunk_text else meta_text[:220],
+            }
+
+    for doc_key, ch in chunks_by_doc.items():
+        if doc_key in scored:
+            continue
+        content = str(ch.get("content") or "")
+        hay = f"{ch.get('filename', '')} {content}".lower()
+        hits = sum(1 for t in terms if t in hay)
+        scored[doc_key] = {
+            "id": ch.get("document_id"),
+            "filename": ch.get("filename"),
+            "folder_path": "/",
+            "status": "active",
+            "score": round(min(0.99, 0.45 + 0.15 * max(hits, 1)), 2) if terms else 0.85,
+            "snippet": content[:220],
+        }
+
+    ranked = sorted(scored.values(), key=lambda x: x["score"], reverse=True)
+    return {"results": ranked[:25], "query": q, "total": len(ranked), "indexed_chunk_hits": len(chunk_hits)}
 
 
 @app.get("/api/admin/roles")
