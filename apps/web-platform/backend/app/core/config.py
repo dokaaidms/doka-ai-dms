@@ -251,7 +251,7 @@ class Settings:
         self.HUGGINGFACE_MODEL = os.getenv("HUGGINGFACE_MODEL", "sentence-transformers/all-MiniLM-L6-v2")
         self.OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "")
         self.OPENROUTER_MODEL = os.getenv("OPENROUTER_MODEL", "openrouter/free")
-        self.OPENROUTER_EMBEDDING_MODEL = os.getenv("OPENROUTER_EMBEDDING_MODEL", "liquid/lfm-2.5-embedding-350m:free")
+        self.OPENROUTER_EMBEDDING_MODEL = os.getenv("OPENROUTER_EMBEDDING_MODEL", "nvidia/nemotron-3.5-embed-1b:free")
         self.GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
         self.GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-20b")
         # Planned provider credentials. Empty by default and never required for local mode.

@@ -61,20 +61,17 @@ class UnifiedAIService:
         model = settings.OPENROUTER_MODEL.strip()
         free_chat_models = {
             "openrouter/free",
-            "apodex/apodex-1.1-mini:free",
-            "inception/mercury-decide:free",
-            "liquid/lfm-2.5-2.6b:free",
-            "nvidia/nemotron-3.5-lightning:free",
-            "thinkingmachines/inkling-small:free",
-            "thinkingmachines/inkling:free",
-            "cohere/north-mini-code:free",
-            "nvidia/nemotron-3-ultra-550b-a55b:free",
-            "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+            "baidu/ernie-5.5-flash-preview:free",
             "google/gemma-4-26b-a4b-it:free",
             "google/gemma-4-31b-it:free",
-            "nvidia/nemotron-3-super-120b-a12b:free",
-            "poolside/laguna-s-2.1:free",
-            "dots-studio/dots-3-note-preview:free",
+            "liquid/lfm-3-1.7b:free",
+            "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+            "nvidia/nemotron-3-ultra-550b-a55b:free",
+            "nvidia/nemotron-3.5-lightning:free",
+            "nvidia/nemotron-3.5-super-vl:free",
+            "particle-ai/particle-1:free",
+            "recursive/flint-v1.1:free",
+            "scaledown/toolcall:free",
         }
         if (
             settings.OPENROUTER_API_KEY
@@ -482,8 +479,8 @@ class UnifiedAIService:
         providers = [provider] if provider else self._embedding_provider_order()
         errors = []
         free_embedding_models = {
-            "liquid/lfm-2.5-embedding-350m:free",
-            "nvidia/llama-nemotron-embed-vl-1b-v2:free",
+            "nvidia/nemotron-3.5-embed-1b:free",
+            "nvidia/nemotron-3.5-embed-8b:free",
         }
         for candidate in providers:
             if candidate != "openrouter":
