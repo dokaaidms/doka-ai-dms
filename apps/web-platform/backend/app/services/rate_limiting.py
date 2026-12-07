@@ -1,4 +1,4 @@
-﻿"""
+"""
 API Rate Limiting & Quotas Service
 Provides user-based rate limiting, API usage tracking, and quota management
 """

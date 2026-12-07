@@ -4,9 +4,14 @@ Legacy enterprise routes remain in the repository but are intentionally not load
 by this runtime until their deferred ORM/model stack is restored.
 """
 import os
+import shutil
 import time
-import psutil
 from contextlib import asynccontextmanager
+
+try:
+    import psutil
+except ImportError:  # pragma: no cover - optional when minimal runtime omits psutil
+    psutil = None
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
@@ -162,22 +167,35 @@ def create_app() -> FastAPI:
         start_time = time.time()
 
         # Disk monitoring via psutil
-        disk_usage = psutil.disk_usage("/")
-        disk_info = {
-            "disk_total_gb": round(disk_usage.total / (1024 ** 3), 2),
-            "disk_used_gb": round(disk_usage.used / (1024 ** 3), 2),
-            "disk_free_gb": round(disk_usage.free / (1024 ** 3), 2),
-            "disk_percent": disk_usage.percent,
-        }
-
-        # Memory monitoring via psutil
-        virtual_memory = psutil.virtual_memory()
-        memory_info = {
-            "memory_total_mb": round(virtual_memory.total / (1024 ** 2), 1),
-            "memory_used_mb": round(virtual_memory.used / (1024 ** 2), 1),
-            "memory_available_mb": round(virtual_memory.available / (1024 ** 2), 1),
-            "memory_percent": virtual_memory.percent,
-        }
+        if psutil is not None:
+            disk_usage = psutil.disk_usage("/")
+            disk_info = {
+                "disk_total_gb": round(disk_usage.total / (1024 ** 3), 2),
+                "disk_used_gb": round(disk_usage.used / (1024 ** 3), 2),
+                "disk_free_gb": round(disk_usage.free / (1024 ** 3), 2),
+                "disk_percent": disk_usage.percent,
+            }
+            virtual_memory = psutil.virtual_memory()
+            memory_info = {
+                "memory_total_mb": round(virtual_memory.total / (1024 ** 2), 1),
+                "memory_used_mb": round(virtual_memory.used / (1024 ** 2), 1),
+                "memory_available_mb": round(virtual_memory.available / (1024 ** 2), 1),
+                "memory_percent": virtual_memory.percent,
+            }
+        else:
+            disk_usage = shutil.disk_usage("/")
+            disk_info = {
+                "disk_total_gb": round(disk_usage.total / (1024 ** 3), 2),
+                "disk_used_gb": round(disk_usage.used / (1024 ** 3), 2),
+                "disk_free_gb": round(disk_usage.free / (1024 ** 3), 2),
+                "disk_percent": round((disk_usage.used / disk_usage.total) * 100, 1) if disk_usage.total else 0.0,
+            }
+            memory_info = {
+                "memory_total_mb": 0.0,
+                "memory_used_mb": 0.0,
+                "memory_available_mb": 0.0,
+                "memory_percent": 0.0,
+            }
 
         # Service status checks (database, redis, celery, storage)
         services = {

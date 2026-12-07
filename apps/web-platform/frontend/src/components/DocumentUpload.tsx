@@ -5,7 +5,7 @@ import { Progress } from '@/components/ui/progress';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Upload, FileText, X, CheckCircle, AlertCircle, CloudUpload } from 'lucide-react';
 
-import { DOKA_API_BASE as API_BASE, dokaApiFetch as apiFetch } from '@/lib/apiClient';
+import { DOKA_API_BASE as API_BASE } from '@/lib/apiClient';
 import { getDokaAuthTokenSync } from '@/lib/apiClient';
 
 interface FileWithProgress {

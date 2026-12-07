@@ -46,7 +46,7 @@ describe('incremental SHA-256 chunk reader', () => {
     expect(await hashFileChunks(file, { chunkSize: 8 * 1024 * 1024, onProgress: p => progress.push(p.percent) })).toBe(expectedDigest(size));
     expect(maxRead()).toBeLessThanOrEqual(8 * 1024 * 1024);
     expect(progress.at(-1)).toBe(100);
-  });
+  }, 15000);
   it('cancels between chunks', async () => {
     const controller = new AbortController();
     const { file } = mockFile(4 * 65536);

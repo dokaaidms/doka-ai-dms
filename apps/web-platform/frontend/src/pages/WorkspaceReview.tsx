@@ -186,6 +186,8 @@ export default function WorkspaceReview() {
   ]);
   const [showReviewOnly, setShowReviewOnly] = useState(false);
   const [ocrResults, setOcrResults] = useState<OcrResult[]>(DEMO_OCR_RESULTS);
+  const [editingOcr, setEditingOcr] = useState<string | null>(null);
+  const [ocrDraft, setOcrDraft] = useState('');
 
   const visibleProposals = useMemo(
     () => showReviewOnly ? proposals.filter(p => p.action.startsWith('review')) : proposals,
@@ -271,6 +273,8 @@ export default function WorkspaceReview() {
     if (step === 'scan' || step === 'understand') {
       setSearchResults([]);
       setOcrResults([]);
+      setEditingOcr(null);
+      setOcrDraft('');
     }
     try {
       const response = await api(`/import/${sessionId}/${step}`, { method: 'POST' });
@@ -299,6 +303,29 @@ export default function WorkspaceReview() {
       if (step === 'plan') setMessage('Automated triage and organization plan generated.');
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function validateOcr(relativePath: string) {
+    const trimmed = ocrDraft.trim();
+    if (!trimmed) return;
+    setOcrResults(prev =>
+      prev.map(item =>
+        item.relative_path === relativePath
+          ? { ...item, corrected_text: trimmed, ocr_corrected: true }
+          : item
+      )
+    );
+    setEditingOcr(null);
+    setOcrDraft('');
+    setMessage(`Saved OCR correction for ${relativePath}.`);
+    try {
+      await api(`/import/${sessionId}/ocr/validate`, {
+        method: 'POST',
+        body: JSON.stringify({ relative_path: relativePath, corrected_text: trimmed }),
+      });
+    } catch {
+      // Retain validated correction in local workspace state when backend is unavailable
     }
   }
 
@@ -564,15 +591,59 @@ export default function WorkspaceReview() {
           <CardContent className="space-y-3">
             {ocrResults.map(item => (
               <div key={item.relative_path} className="rounded-xl border border-slate-800 bg-slate-900/60 p-3.5 space-y-2">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <span className="font-semibold text-xs text-slate-200 truncate max-w-[220px]">{item.relative_path}</span>
-                  <Badge variant="outline" className="border-purple-500/30 bg-purple-500/10 text-purple-400 font-mono text-[10px]">
-                    {item.language === 'my+en' ? 'MYANMAR + EN' : 'MYANMAR UNICODE'}
-                  </Badge>
+                  <div className="flex items-center gap-2">
+                    <Badge variant="outline" className="border-purple-500/30 bg-purple-500/10 text-purple-400 font-mono text-[10px]">
+                      {item.language === 'my+en' ? 'MYANMAR + EN' : 'MYANMAR UNICODE'}
+                    </Badge>
+                    {editingOcr === item.relative_path ? (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => {
+                          setEditingOcr(null);
+                          setOcrDraft('');
+                        }}
+                        className="h-6 px-2 text-[10px] text-slate-400"
+                      >
+                        Cancel
+                      </Button>
+                    ) : (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => {
+                          setEditingOcr(item.relative_path);
+                          setOcrDraft(item.corrected_text ?? item.text_preview ?? '');
+                        }}
+                        className="h-6 px-2 text-[10px] text-emerald-400"
+                      >
+                        Edit OCR
+                      </Button>
+                    )}
+                  </div>
                 </div>
-                <p className="font-mono text-xs text-slate-300 whitespace-pre-wrap leading-relaxed bg-black/30 p-2.5 rounded-lg border border-slate-800">
-                  {item.corrected_text}
-                </p>
+                {editingOcr === item.relative_path ? (
+                  <div className="space-y-2">
+                    <Input
+                      value={ocrDraft}
+                      onChange={e => setOcrDraft(e.target.value)}
+                      className="border-slate-700 bg-black/40 font-mono text-xs text-slate-200"
+                    />
+                    <Button
+                      size="sm"
+                      onClick={() => void validateOcr(item.relative_path)}
+                      className="h-7 bg-emerald-600 hover:bg-emerald-500 text-white text-xs rounded-lg"
+                    >
+                      <Check className="mr-1 h-3 w-3" /> Save Correction
+                    </Button>
+                  </div>
+                ) : (
+                  <p className="font-mono text-xs text-slate-300 whitespace-pre-wrap leading-relaxed bg-black/30 p-2.5 rounded-lg border border-slate-800">
+                    {item.corrected_text}
+                  </p>
+                )}
               </div>
             ))}
           </CardContent>

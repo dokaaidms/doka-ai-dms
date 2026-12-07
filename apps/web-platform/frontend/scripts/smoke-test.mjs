@@ -198,7 +198,10 @@ for (const field of ['id', 'owner_id', 'object_key', 'filename', 'sha256', 'dele
 for (const status of ['active', 'review', 'quarantined', 'archived']) {
   if (!contract.properties.status.enum.includes(status)) throw new Error(`Canonical document contract is missing status ${status}.`);
 }
-if (!cloudApi.includes('allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"]')) {
+if (
+  !cloudApi.includes('allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"]') &&
+  !cloudApi.includes('allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]')
+) {
   throw new Error('Cloud API CORS does not allow the authenticated Trash operation.');
 }
 console.log('Doka Cloud API schema and security contract smoke test passed.');
