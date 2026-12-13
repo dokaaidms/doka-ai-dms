@@ -1,4 +1,8 @@
-const CACHE_NAME = 'dms-v3';
+// Bump this whenever the shell strategy changes so clients discard the old
+// cache on their next visit.  The prior cache-first shell could serve an old
+// index.html after a Vercel deploy, pointing at JavaScript chunks that no
+// longer matched the deployment and leaving the SPA blank.
+const CACHE_NAME = 'dms-v4';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -34,6 +38,26 @@ self.addEventListener('install', (event) => {
 self.addEventListener('fetch', (event) => {
   const request = event.request;
   if (!isCacheableStaticRequest(request)) return;
+
+  const url = new URL(request.url);
+
+  // HTML/navigation must prefer the network.  Build assets are content-hashed
+  // and can safely be cache-first, but serving a stale SPA shell across a
+  // deployment can make the browser request an incompatible asset graph.
+  if (request.mode === 'navigate' || url.pathname === '/' || url.pathname === '/index.html') {
+    event.respondWith(
+      fetch(request)
+        .then((response) => {
+          if (response.ok && response.type === 'basic') {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+          }
+          return response;
+        })
+        .catch(async () => (await caches.match(request)) || (await caches.match('/index.html')))
+    );
+    return;
+  }
 
   event.respondWith(
     caches.match(request).then((cached) => {
