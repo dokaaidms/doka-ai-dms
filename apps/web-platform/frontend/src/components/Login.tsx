@@ -85,7 +85,7 @@ export default function Login({ onLogin }: { onLogin: () => void | Promise<void>
             </div>
             <Card className="border-0 shadow-none">
               <CardContent className="p-0">
-                <form onSubmit={handleSubmit} className="space-y-5">
+      <form method="post" onSubmit={handleSubmit} className="space-y-5">
                   <div className="space-y-2"><Label htmlFor="email">{localMode ? 'Local username' : 'Email address'}</Label><Input data-testid="login-username" id="email" type={localMode ? 'text' : 'email'} autoComplete={localMode ? 'username' : 'email'} value={email} onChange={event => setEmail(event.target.value)} placeholder={localMode ? 'admin' : 'you@example.com'} required className="h-12 rounded-xl bg-background px-4" /></div>
                   <div className="space-y-2"><div className="flex items-center justify-between"><Label htmlFor="password">Password</Label><span className="text-[11px] text-muted-foreground">At least {localMode ? '12' : '8'} characters</span></div><Input data-testid="login-password" id="password" type="password" autoComplete={localMode || mode === 'login' ? 'current-password' : 'new-password'} minLength={localMode ? 12 : 8} value={password} onChange={event => setPassword(event.target.value)} placeholder="Enter your password" required className="h-12 rounded-xl bg-background px-4" /></div>
                   {message && <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm leading-5 text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">{message}</div>}
