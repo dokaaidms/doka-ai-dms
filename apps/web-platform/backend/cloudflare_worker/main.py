@@ -421,7 +421,8 @@ async def telegram_webhook(request: Request):
             "• /status — Worker &amp; configuration readiness\n"
             "• /ask [query] — Document search &amp; AI Q&amp;A\n"
             "• /morning_brief or /digest — Intake briefing status\n"
-            "• /documents — View cloud documents (Web App)\n"
+            "• /documents — List recent cloud documents\n"
+            "• /expiry — Check documents awaiting review\n"
             "• /search — Search document chunks (Web App)\n"
             "• /rules — Automation rules (Web App)\n"
             "• /templates — Document templates (Web App)\n"
@@ -502,6 +503,59 @@ async def telegram_webhook(request: Request):
                         st = html.escape(str(d.get("status") or "ready"))
                         lines.append(f"• {fname} — <i>{st}</i>")
                     reply = "\n".join(lines)
+    elif command == "/documents":
+        service_key = _env(request, "SUPABASE_SERVICE_ROLE_KEY").strip()
+        if not service_key:
+            reply = "ℹ️ /documents needs SUPABASE_SERVICE_ROLE_KEY configured on the Worker."
+        else:
+            trusted_headers = {
+                "apikey": service_key,
+                "Authorization": f"Bearer {service_key}",
+                "Accept": "application/json",
+            }
+            status, docs = await _fetch(
+                request,
+                f"{_base(request)}/rest/v1/doka_documents?select=id,filename,folder_path,status,updated_at&deleted_at=is.null&order=updated_at.desc&limit=10",
+                headers=trusted_headers,
+            )
+            if status >= 300 or not isinstance(docs, list):
+                reply = f"⚠️ Could not list documents (HTTP {status})."
+            elif not docs:
+                reply = "📂 <b>Doka Documents</b>\n\nNo active documents yet."
+            else:
+                lines = [f"📂 <b>Recent Documents ({len(docs)}):</b>\n"]
+                for d in docs[:10]:
+                    fname = html.escape(str(d.get("filename") or "Untitled")[:50])
+                    folder = html.escape(str(d.get("folder_path") or "/"))
+                    st = html.escape(str(d.get("status") or "ready"))
+                    lines.append(f"• {fname} ({folder}) — <i>{st}</i>")
+                reply = "\n".join(lines)
+    elif command == "/expiry":
+        service_key = _env(request, "SUPABASE_SERVICE_ROLE_KEY").strip()
+        if not service_key:
+            reply = "ℹ️ /expiry needs SUPABASE_SERVICE_ROLE_KEY configured on the Worker."
+        else:
+            trusted_headers = {
+                "apikey": service_key,
+                "Authorization": f"Bearer {service_key}",
+                "Accept": "application/json",
+            }
+            status, docs = await _fetch(
+                request,
+                f"{_base(request)}/rest/v1/doka_documents?select=id,filename,status,updated_at&deleted_at=is.null&order=updated_at.asc&limit=10",
+                headers=trusted_headers,
+            )
+            if status >= 300 or not isinstance(docs, list):
+                reply = f"⚠️ Could not check document review queue (HTTP {status})."
+            elif not docs:
+                reply = "✅ <b>Document Review / Expiry Check</b>\n\nNo active documents require review."
+            else:
+                lines = [f"⏰ <b>Oldest Documents for Review ({len(docs)}):</b>\n"]
+                for d in docs[:6]:
+                    fname = html.escape(str(d.get("filename") or "Untitled")[:50])
+                    updated = html.escape(str(d.get("updated_at") or "")[:10])
+                    lines.append(f"• {fname} — last updated <i>{updated}</i>")
+                reply = "\n".join(lines)
     elif command == "/ask":
         query_text = normalized_text.partition(" ")[2].strip()
         if not query_text:
