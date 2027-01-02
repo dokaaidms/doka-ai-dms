@@ -112,6 +112,8 @@ jobs:
         run: |
           # PYSEC-2025-183 is disputed and concerns caller-selected HMAC key length;
           # Doka enforces a minimum 32-byte SECRET_KEY for HS256.
+          # CVE-2026-137940 (Pillow ImageMath int div/mod) has no upstream fix yet on 13.0.0;
+          # Doka does not use PIL.ImageMath anywhere in the codebase.
           set -euo pipefail
           profiles=(
             "requirements.txt"
@@ -124,7 +126,7 @@ jobs:
           for profile in "${profiles[@]}"; do
             report="backend-${profile%.txt}-audit.json"
             echo "Auditing apps/web-platform/backend/$profile"
-            pip-audit -r "apps/web-platform/backend/$profile" --ignore-vuln PYSEC-2025-183 --format=json > "$report" || status=$?
+            pip-audit -r "apps/web-platform/backend/$profile" --ignore-vuln PYSEC-2025-183 --ignore-vuln CVE-2026-137940 --format=json > "$report" || status=$?
             status=${status:-0}
             if [ "$status" -gt 1 ]; then
               echo "pip-audit failed operationally for $profile (exit $status)." >&2

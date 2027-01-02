@@ -168,7 +168,7 @@ export default function PersonalDashboard() {
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <p className="text-[12px] font-semibold uppercase tracking-wider text-slate-400">{item.label}</p>
-                <p className="mt-2.5 truncate text-[28px] font-bold leading-none tracking-tight text-white">{item.value}</p>
+                <p className="mt-2.5 text-[22px] font-bold leading-tight tracking-tight text-white 2xl:text-[26px]">{item.value}</p>
                 <p className="mt-2 text-[11px] text-slate-400">{item.note}</p>
               </div>
               <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${

@@ -96,7 +96,10 @@ export default function AiUsage() {
   }, []);
 
   useEffect(() => {
-    void loadTelemetry();
+    const timer = window.setTimeout(() => {
+      void loadTelemetry();
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [loadTelemetry]);
 
   const providerEntries = Object.entries(usage?.providers || {});

@@ -1209,8 +1209,8 @@ async def google_drive_oauth_status(
             try:
                 await provider._access_token()
                 payload["token_health"] = {"configured": True, "valid": True, "error": None}
-            except RuntimeError as exc:
-                payload["token_health"] = {"configured": True, "valid": False, "error": str(exc)}
+            except RuntimeError:
+                payload["token_health"] = {"configured": True, "valid": False, "error": "token_refresh_failed"}
     return payload
 
 
@@ -1960,10 +1960,23 @@ def _parse_doka_teach(text: str, mode: str = "auto", key: str | None = None, tit
     explicit_key = (key or "").strip()
     if mode == "note":
         return {"target": "note", "title": (title or "").strip() or cleaned.splitlines()[0][:100], "content": cleaned}
-    kv_match = re.match(r"^([A-Za-z0-9_.\- ]{2,40})\s*(?:=|:)\s*(.+)$", cleaned)
-    if explicit_key or mode == "rule" or kv_match:
-        raw_k = explicit_key or (kv_match.group(1).strip() if kv_match else cleaned[:40])
-        val = (kv_match.group(2).strip() if (kv_match and not explicit_key) else cleaned)
+    kv_key: str | None = None
+    kv_val: str | None = None
+    sep_indices = [i for i in (cleaned.find("="), cleaned.find(":")) if i != -1]
+    if sep_indices:
+        sep = min(sep_indices)
+        candidate_key = cleaned[:sep].strip()
+        candidate_val = cleaned[sep + 1 :].strip()
+        if (
+            2 <= len(candidate_key) <= 40
+            and candidate_val
+            and all(ch.isalnum() or ch in "_.- " for ch in candidate_key)
+        ):
+            kv_key = candidate_key
+            kv_val = candidate_val
+    if explicit_key or mode == "rule" or (kv_key is not None and kv_val is not None):
+        raw_k = explicit_key or (kv_key if kv_key is not None else cleaned[:40])
+        val = kv_val if (kv_val is not None and not explicit_key) else cleaned
         slug = re.sub(r"[^a-z0-9]+", "_", raw_k.lower()).strip("_") or "user_rule"
         return {"target": "rule", "key": slug[:120], "value": val[:4000]}
     lowered = cleaned.lower()

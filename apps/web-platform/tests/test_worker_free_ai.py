@@ -5,6 +5,7 @@ import asyncio
 import json
 from pathlib import Path
 import sys
+from urllib.parse import urlparse
 
 WORKER_DIR = Path(__file__).resolve().parents[1] / "backend" / "cloudflare_worker"
 if str(WORKER_DIR) not in sys.path:
@@ -67,7 +68,8 @@ def test_call_free_ai_text_prefers_gemini_then_falls_back_to_openrouter():
 
     async def fake_fetcher(url: str, _opts):
         seen_urls.append(url)
-        if "generativelanguage.googleapis.com" in url:
+        host = urlparse(url).hostname
+        if host == "generativelanguage.googleapis.com":
             return FakeResp(429, {"error": {"message": "rate limit"}})
         return FakeResp(
             200,
@@ -84,8 +86,9 @@ def test_call_free_ai_text_prefers_gemini_then_falls_back_to_openrouter():
     )
     assert provider.startswith("openrouter:")
     assert text == "Verified answer from OpenRouter free."
-    assert any("generativelanguage.googleapis.com" in u for u in seen_urls)
-    assert any("openrouter.ai" in u for u in seen_urls)
+    seen_hosts = {urlparse(u).hostname for u in seen_urls}
+    assert "generativelanguage.googleapis.com" in seen_hosts
+    assert "openrouter.ai" in seen_hosts
 
 
 def test_worker_ai_usage_never_exposes_secret_values():

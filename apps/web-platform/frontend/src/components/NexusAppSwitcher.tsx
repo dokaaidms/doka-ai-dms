@@ -231,10 +231,10 @@ export interface NexusAppSwitcherProps {
 }
 
 export function NexusAppSwitcher({
-  currentAppId = "narrativ",
-  userEmail = "thuwon417@gmail.com",
-  userName = "Thu Won",
-  userRole = "Admin",
+  currentAppId = "doka",
+  userEmail = "",
+  userName = "Workspace User",
+  userRole = "User",
   onSignOut,
 }: NexusAppSwitcherProps) {
   const [isOpen, setIsOpen] = useState(false);
@@ -258,8 +258,17 @@ export function NexusAppSwitcher({
         setIsOpen(false);
       }
     };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setIsOpen(false);
+      }
+    };
     document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
   }, []);
 
   useEffect(() => {
