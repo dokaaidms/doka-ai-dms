@@ -475,9 +475,64 @@ async def telegram_webhook(request: Request):
             "• Live document/OCR database query: not performed"
         )
     elif command in {"/morning_brief", "/digest"}:
-        reply = "ℹ️ Morning briefing is not connected to a verified live document query yet."
+        service_key = _env(request, "SUPABASE_SERVICE_ROLE_KEY").strip()
+        if not service_key:
+            reply = "ℹ️ Morning briefing needs SUPABASE_SERVICE_ROLE_KEY configured on the Worker."
+        else:
+            trusted_headers = {
+                "apikey": service_key,
+                "Authorization": f"Bearer {service_key}",
+                "Accept": "application/json",
+            }
+            status, docs = await _fetch(
+                request,
+                f"{_base(request)}/rest/v1/doka_documents?select=id,filename,status,folder_path,updated_at&deleted_at=is.null&order=updated_at.desc&limit=10",
+                headers=trusted_headers,
+            )
+            if status >= 300 or not isinstance(docs, list):
+                reply = f"⚠️ Could not fetch documents for briefing (HTTP {status})."
+            else:
+                total = len(docs)
+                if total == 0:
+                    reply = "📊 <b>Doka-AI-DMS Morning Brief</b>\n\nNo active documents found yet."
+                else:
+                    lines = [f"📊 <b>Doka-AI-DMS Morning Brief</b>\nRecent active documents: <b>{total}</b>\n"]
+                    for d in docs[:5]:
+                        fname = html.escape(str(d.get("filename") or "Untitled")[:50])
+                        st = html.escape(str(d.get("status") or "ready"))
+                        lines.append(f"• {fname} — <i>{st}</i>")
+                    reply = "\n".join(lines)
     elif command == "/ask":
-        reply = "ℹ️ Document search is not connected to this Telegram command yet; no search was performed."
+        query_text = normalized_text.partition(" ")[2].strip()
+        if not query_text:
+            reply = "Usage: /ask &lt;search term&gt;\nExample: /ask invoice"
+        else:
+            service_key = _env(request, "SUPABASE_SERVICE_ROLE_KEY").strip()
+            if not service_key:
+                reply = "ℹ️ Document search needs SUPABASE_SERVICE_ROLE_KEY configured on the Worker."
+            else:
+                trusted_headers = {
+                    "apikey": service_key,
+                    "Authorization": f"Bearer {service_key}",
+                    "Accept": "application/json",
+                }
+                pattern = quote(f"*{query_text[:80]}*", safe="*")
+                status, docs = await _fetch(
+                    request,
+                    f"{_base(request)}/rest/v1/doka_documents?select=id,filename,folder_path,status&deleted_at=is.null&filename=ilike.{pattern}&order=updated_at.desc&limit=10",
+                    headers=trusted_headers,
+                )
+                if status >= 300 or not isinstance(docs, list):
+                    reply = f"⚠️ Document search failed (HTTP {status})."
+                elif not docs:
+                    reply = f"🔍 No documents matched <b>{html.escape(query_text[:80])}</b>."
+                else:
+                    lines = [f"🔍 <b>Matches for {html.escape(query_text[:80])}:</b>\n"]
+                    for d in docs[:8]:
+                        fname = html.escape(str(d.get("filename") or "Untitled")[:60])
+                        folder = html.escape(str(d.get("folder_path") or "/"))
+                        lines.append(f"• {fname} ({folder})")
+                    reply = "\n".join(lines)
     else:
         return {"ok": True, "status": "ignored"}
 
