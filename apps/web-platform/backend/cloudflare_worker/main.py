@@ -178,7 +178,7 @@ async def _telegram_bot_identity(request: Request) -> dict:
         return {"verified": False, "http_status": None, "username": None, "error": "request_failed"}
 
 
-async def _send_telegram_message(request: Request, text: str) -> bool:
+async def _send_telegram_message(request: Request, text: str, reply_markup: dict | None = None) -> bool:
     """Send a message only to the configured group/topic; never trust caller routing."""
     if not _telegram_enabled(request):
         return False
@@ -194,6 +194,8 @@ async def _send_telegram_message(request: Request, text: str) -> bool:
         "parse_mode": "HTML",
         "disable_web_page_preview": True,
     }
+    if reply_markup:
+        payload["reply_markup"] = reply_markup
     options = {
         "method": "POST",
         "headers": to_js({"Content-Type": "application/json"}, dict_converter=Object.fromEntries),
@@ -412,6 +414,7 @@ async def telegram_webhook(request: Request):
     if not normalized_text:
         return {"ok": True, "status": "ignored"}
     command = normalized_text.split(maxsplit=1)[0].split("@", 1)[0].lower()
+    reply_markup: dict | None = None
     if command in {"/start", "/help", "/commands"}:
         reply = (
             "📄 <b>Doka-AI-DMS — Commands</b>\n\n"
@@ -424,8 +427,14 @@ async def telegram_webhook(request: Request):
             "• <code>/templates</code> — Document templates (Web App)\n"
             "• <code>/ocr</code> — OCR workspace (Web App)\n"
             "• <code>/audit</code> — Audit trail (Web App)\n"
-            "• <code>/metrics</code> — System metrics (Web App)"
+            "• <code>/metrics</code> — System metrics (Web App)\n\n"
+            "👇 Click below to open the Web Dashboard:"
         )
+        reply_markup = {
+            "inline_keyboard": [
+                [{"text": "📄 Open Doka Dashboard", "url": "https://doka-ai-dms.vercel.app"}]
+            ]
+        }
     # Report Telegram readiness without revealing secrets or routing identifiers.
     elif command == "/status":
         supabase_ready = bool(_env(request, "SUPABASE_URL") and _env(request, "SUPABASE_PUBLISHABLE_KEY"))
@@ -472,7 +481,7 @@ async def telegram_webhook(request: Request):
     else:
         return {"ok": True, "status": "ignored"}
 
-    sent = await _send_telegram_message(request, reply)
+    sent = await _send_telegram_message(request, reply, reply_markup=reply_markup)
     return {"ok": sent, "status": "sent" if sent else "delivery_unavailable"}
 
 
