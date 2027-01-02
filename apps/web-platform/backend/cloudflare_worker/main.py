@@ -861,7 +861,7 @@ async def _check_b2_quota(request: Request, user_id: str, requested_bytes: int) 
                     }),
                 )
             except Exception:
-                pass
+                logger.debug("Suppressed non-critical exception", exc_info=True)
     if decision.blocked:
         # Google Drive fallback is deliberately not faked. It becomes active only
         # after a real Google Drive OAuth/provider is configured.
@@ -1159,7 +1159,7 @@ async def complete_storage_multipart(
         try:
             await router.b2.delete(stored.object_ref)
         except Exception:
-            pass
+            logger.debug("Suppressed non-critical exception", exc_info=True)
         raise HTTPException(status_code=503, detail=f"Document metadata creation failed ({status}).")
     await _audit(request, user_id, "upload", str(rows[0].get("id")), rows[0].get("filename"), {
         "size_bytes": stored.size_bytes, "sha256": payload.sha256.lower(), "storage_provider": "b2",
@@ -1573,7 +1573,7 @@ async def complete_storage_upload(
             try:
                 await provider.delete(stored.object_ref)
             except Exception:
-                pass
+                logger.debug("Suppressed non-critical exception", exc_info=True)
             raise HTTPException(status_code=503, detail=f"Version metadata update failed ({status}).")
         document = rows[0]
         await _audit(request, user_id, "version_create", str(signed["document_id"]), metadata.filename, {
@@ -1618,7 +1618,7 @@ async def complete_storage_upload(
         try:
             await provider.delete(stored.object_ref)
         except Exception:
-            pass
+            logger.debug("Suppressed non-critical exception", exc_info=True)
         raise HTTPException(status_code=503, detail=f"Document metadata creation failed ({status}).")
     await _audit(request, user_id, "upload", str(rows[0].get("id")), rows[0].get("filename"), {
         "size_bytes": stored.size_bytes,
@@ -2027,7 +2027,7 @@ async def _delete_d1_document_chunks(request: Request, user_id: str, document_id
             (user_id, document_id),
         )
     except Exception:
-        pass
+        logger.debug("Suppressed non-critical exception", exc_info=True)
 
 
 async def _search_d1_document_chunks(
@@ -2431,7 +2431,7 @@ async def extract_receipt_endpoint(request: Request, document_id: str, user_id: 
             if isinstance(body_obj, dict):
                 receipt_text = str(body_obj.get("receipt_text") or "").strip()[:12000]
         except ValueError:
-            pass
+            logger.debug("Suppressed non-critical exception", exc_info=True)
 
     doc = None
     if document_id != "standalone":

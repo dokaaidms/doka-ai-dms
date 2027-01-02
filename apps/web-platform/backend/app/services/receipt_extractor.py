@@ -159,7 +159,7 @@ class ReceiptExtractorService:
                     currency = cls._detect_currency(raw_curr, text)
                     return currency, amt
                 except ValueError:
-                    pass
+                    logger.debug("Suppressed non-critical exception", exc_info=True)
 
         # Fallback: scan for highest number formatted like price
         num_matches = re.findall(r"\b([0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{2})?)\b", text)
@@ -170,7 +170,7 @@ class ReceiptExtractorService:
                 if 1.0 <= val < 100000000.0:
                     clean_nums.append(val)
             except ValueError:
-                pass
+                logger.debug("Suppressed non-critical exception", exc_info=True)
 
         total = max(clean_nums) if clean_nums else 0.0
         currency = cls._detect_currency("", text)
@@ -197,7 +197,7 @@ class ReceiptExtractorService:
                 try:
                     return float(match.group(2).replace(",", ""))
                 except ValueError:
-                    pass
+                    logger.debug("Suppressed non-critical exception", exc_info=True)
         return 0.0
 
     @classmethod

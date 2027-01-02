@@ -216,7 +216,7 @@ async def trigger_synthesis(
             items.append(f"[{row.get('category', 'doc')}] {row.get('original_filename', 'unknown')}: {snippet}")
             item_ids.append(f"doc:{row['id']}")
     except Exception:
-        pass  # Documents table may not be in this edition
+        logger.debug("Suppressed non-critical exception", exc_info=True)
 
     # Also pull any workspace import sessions as context
     try:
@@ -231,7 +231,7 @@ async def trigger_synthesis(
             items.append(f"[workspace] import session {row['id']}: status={row['status']}")
             item_ids.append(f"session:{row['id']}")
     except Exception:
-        pass
+        logger.debug("Suppressed non-critical exception", exc_info=True)
 
     if len(items) < 2:
         return {
@@ -325,7 +325,7 @@ def soul_status(db: Session = Depends(get_db)) -> dict:
             latest_at = latest.created_at.isoformat() if latest.created_at else None
         tables_ready = True
     except Exception:
-        pass
+        logger.debug("Suppressed non-critical exception", exc_info=True)
 
     return {
         "tables_ready": tables_ready,

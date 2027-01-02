@@ -95,7 +95,7 @@ async def lifespan(_: "FastAPI"):
                     topic_id=_topic,
                 )
         except Exception:
-            pass
+            logger.debug("Suppressed non-critical exception", exc_info=True)
     yield
 
 
@@ -275,9 +275,9 @@ async def global_exception_handler(request, exc):
                 )
                 await send_telegram_message(alert, topic_id=topic_id)
             except Exception:
-                pass
+                logger.debug("Suppressed non-critical exception", exc_info=True)
         asyncio.ensure_future(_alert())
     except Exception:
-        pass
+        logger.debug("Suppressed non-critical exception", exc_info=True)
     from fastapi.responses import JSONResponse
     return JSONResponse(status_code=500, content={"detail": "Internal server error"})
