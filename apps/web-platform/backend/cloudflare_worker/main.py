@@ -418,16 +418,16 @@ async def telegram_webhook(request: Request):
     if command in {"/start", "/help", "/commands"}:
         reply = (
             "📄 <b>Doka-AI-DMS — Commands</b>\n\n"
-            "• <code>/status</code> — Worker &amp; configuration readiness\n"
-            "• <code>/ask [query]</code> — Document search &amp; AI Q&amp;A\n"
-            "• <code>/morning_brief</code> or <code>/digest</code> — Intake briefing status\n"
-            "• <code>/documents</code> — View cloud documents (Web App)\n"
-            "• <code>/search</code> — Search document chunks (Web App)\n"
-            "• <code>/rules</code> — Automation rules (Web App)\n"
-            "• <code>/templates</code> — Document templates (Web App)\n"
-            "• <code>/ocr</code> — OCR workspace (Web App)\n"
-            "• <code>/audit</code> — Audit trail (Web App)\n"
-            "• <code>/metrics</code> — System metrics (Web App)\n\n"
+            "• /status — Worker &amp; configuration readiness\n"
+            "• /ask [query] — Document search &amp; AI Q&amp;A\n"
+            "• /morning_brief or /digest — Intake briefing status\n"
+            "• /documents — View cloud documents (Web App)\n"
+            "• /search — Search document chunks (Web App)\n"
+            "• /rules — Automation rules (Web App)\n"
+            "• /templates — Document templates (Web App)\n"
+            "• /ocr — OCR workspace (Web App)\n"
+            "• /audit — Audit trail (Web App)\n"
+            "• /metrics — System metrics (Web App)\n\n"
             "👇 Click below to open the Web Dashboard:"
         )
         reply_markup = {
