@@ -412,13 +412,19 @@ async def telegram_webhook(request: Request):
     if not normalized_text:
         return {"ok": True, "status": "ignored"}
     command = normalized_text.split(maxsplit=1)[0].split("@", 1)[0].lower()
-    if command in {"/start", "/help"}:
+    if command in {"/start", "/help", "/commands"}:
         reply = (
-            "📄 <b>Doka-AI-DMS</b>\n"
-            "Commands available in this topic:\n"
-            "• <code>/status</code> — Worker/configuration readiness\n"
-            "• <code>/ask query</code> — Document search status\n"
-            "• <code>/morning_brief</code> — Intake briefing status"
+            "📄 <b>Doka-AI-DMS — Commands</b>\n\n"
+            "• <code>/status</code> — Worker &amp; configuration readiness\n"
+            "• <code>/ask [query]</code> — Document search &amp; AI Q&amp;A\n"
+            "• <code>/morning_brief</code> or <code>/digest</code> — Intake briefing status\n"
+            "• <code>/documents</code> — View cloud documents (Web App)\n"
+            "• <code>/search</code> — Search document chunks (Web App)\n"
+            "• <code>/rules</code> — Automation rules (Web App)\n"
+            "• <code>/templates</code> — Document templates (Web App)\n"
+            "• <code>/ocr</code> — OCR workspace (Web App)\n"
+            "• <code>/audit</code> — Audit trail (Web App)\n"
+            "• <code>/metrics</code> — System metrics (Web App)"
         )
     # Report Telegram readiness without revealing secrets or routing identifiers.
     elif command == "/status":
