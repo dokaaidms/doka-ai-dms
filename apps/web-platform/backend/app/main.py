@@ -80,18 +80,22 @@ async def lifespan(_: "FastAPI"):
     logger.info("Doka Personal Local Edition starting")
     init_observability()
     await configure_telegram_webhook()
-    # Startup Telegram notification
-    try:
-        from app.services.telegram import send_telegram_message
-        import os as _os
-        _topic = int(_os.getenv("TELEGRAM_TOPIC_ID", "0")) or None
-        if _topic:
-            await send_telegram_message(
-                "🟢 <b>Doka AI DMS Backend</b> is now online and ready!",
-                topic_id=_topic,
-            )
-    except Exception:
-        pass
+    # Startup Telegram notification (production only — never spam during local dev/tests)
+    if (
+        settings.ENVIRONMENT == "production"
+        and not os.getenv("PYTEST_CURRENT_TEST")
+    ):
+        try:
+            from app.services.telegram import send_telegram_message
+            import os as _os
+            _topic = int(_os.getenv("TELEGRAM_TOPIC_ID", "0")) or None
+            if _topic:
+                await send_telegram_message(
+                    "🟢 <b>Doka AI DMS Backend</b> is now online and ready!",
+                    topic_id=_topic,
+                )
+        except Exception:
+            pass
     yield
 
 
