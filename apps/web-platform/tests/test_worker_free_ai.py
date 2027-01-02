@@ -87,8 +87,7 @@ def test_call_free_ai_text_prefers_gemini_then_falls_back_to_openrouter():
     assert provider.startswith("openrouter:")
     assert text == "Verified answer from OpenRouter free."
     seen_hosts = {urlparse(u).hostname for u in seen_urls}
-    assert "generativelanguage.googleapis.com" in seen_hosts
-    assert "openrouter.ai" in seen_hosts
+    assert seen_hosts == {"generativelanguage.googleapis.com", "openrouter.ai"}
 
 
 def test_worker_ai_usage_never_exposes_secret_values():
